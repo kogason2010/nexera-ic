@@ -3,13 +3,25 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { bands, signal, moveBands, measure, exchange, plot, column, membrane, cell } from '../../opening/flow.js';
 
-import { galleryView, tourAt, TOUR } from '../../opening/sections.js';
+import { galleryView, tourAt, spring } from '../../opening/sections.js';
+import { KEYS, RENDERS, keyAt, pathAt, parts, matrices } from '../../opening/flight.js';
 // The System flight: stills hold in the middle of each module window (where the module buttons
 // scroll to), the position only ever moves forward, and the frame count matches the packs.
 for(let i=0;i<6;i++) assert.equal(tourAt(.1+(i+.5)/6*.83),i+1);
 assert.equal(tourAt(.05),0); assert.equal(tourAt(.97),7);
 for(let p=0,last=0;p<=1;p+=.001){ const g=tourAt(p); assert(g>=last-1e-9); last=g; }
-assert.equal(TOUR.frames,127);
+assert.equal(KEYS,85); assert.equal(RENDERS.length,67);
+for(let n=0;n<KEYS;n++) assert(Math.abs(pathAt(keyAt(n))-n)<1e-6);
+{ // the scroll spring settles on its goal and never overshoots
+  let x=0,v=0; for(let i=0;i<120;i++){ [x,v]=spring(x,v,1,1/60); assert(x<=1+1e-9) } assert(Math.abs(x-1)<1e-4);
+}
+{ // open doors swing out in front of the cabinet (negative y), about their own outer edges
+  const put=(m,x,y)=>[m[0]*x+m[4]*y+m[12],m[1]*x+m[5]*y+m[13]], p=parts(3), d=parts(6), near=(a,b)=>assert(Math.hypot(a[0]-b[0],a[1]-b[1])<1e-6);
+  near(put(p[2],-125,3),[-125,3]); near(put(p[3],125,4),[125,4]); near(put(d[5],141,3),[141,3]); near(put(d[6],391,4),[391,4]);
+  assert(put(p[2],24,3)[1]<-100 && put(p[3],22,4)[1]<-90 && put(d[5],290,3)[1]<-100 && put(d[6],288,4)[1]<-90);
+  for(const g of [0,1,7]) near(put(parts(g)[2],24,3),[24,3]);
+}
+assert.equal(matrices(4)[4],null); assert(matrices(6)[4]);
 import { bandAt, timeAt, S } from '../../opening/world.js';
 // The flow world: every band reaches the middle of the conductivity cell at its EPA retention time,
 // and the faster bands lead all the way along the path.
@@ -24,8 +36,8 @@ for(const [i,time] of [0,...Array.from({length:6},(_,j)=>.1+(j+.5)*.83/6),1].ent
   assert.equal(galleryView(time,true).name,alternate[i]);
 }
 
-const files=['film.js','flow.js','world.js',
-  ...Array.from({length:16},(_,i)=>'tour-'+String(i+1).padStart(2,'0')+'.bin'),'studio.css','sections.js','valve.webp','system.webp',
+const files=['film.js','flow.js','world.js','flight.js','flight-mesh.bin',
+  ...Array.from({length:12},(_,i)=>'flight-'+String(i+1).padStart(2,'0')+'.bin'),'studio.css','sections.js','valve.webp','system.webp',
   ...Array.from({length:12},(_,i)=>'motion-'+String(i+1).padStart(2,'0')+'.bin'),
   ...['s000','system','compact','s084','tray-small','column','supp','cell','column-small','supp-small','cell-small',
     ...Array.from({length:9},(_,i)=>'IC-'+(i+1)),...Array.from({length:8},(_,i)=>'tour-'+i)].map(n=>'art/'+n+'.webp')];
@@ -41,7 +53,7 @@ for(const file of files){
     assert.equal(primary.readUIntLE(24,3)+1,width,file);
     assert.equal(primary.readUIntLE(27,3)+1,height,file);
   }
-  if(file.endsWith('.webp')||file.endsWith('.bin')){
+  if(file.endsWith('.webp')||file.endsWith('.bin')&&!file.includes('mesh')){
     let start=0,count=0;
     while(start<primary.length){
       assert.equal(primary.toString('ascii',start,start+4),'RIFF');
@@ -50,7 +62,7 @@ for(const file of files){
       count++;
     }
     assert.equal(start,primary.length);
-    assert.equal(count,file.startsWith('tour-16')?7:file.startsWith('tour-')&&file.endsWith('.bin')?8:file.endsWith('.bin')?7:1);
+    assert.equal(count,file==='flight-12.bin'?1:file.startsWith('flight-')?6:file.endsWith('.bin')?7:1);
   }
 }
 

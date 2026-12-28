@@ -72,7 +72,7 @@
 .ic-gallery { position:absolute; inset:calc(var(--nav-h) + 3vh) 5.6vw max(14vh,98px) 42%; display:flex; align-items:center; justify-content:center; z-index:1; pointer-events:none }
 .ic-gallery .tour { position:relative; width:100%; height:calc(100% - 45px); margin-bottom:45px }
 .ic-gallery .plate-photo { position:absolute; inset:0; width:100%; height:100%; object-fit:contain }
-.ic-gallery .plate-photo.frame { opacity:0 }
+.ic-gallery .plate-photo.frame { opacity:0; transition:opacity .25s ease }
 .ic-gallery .plate-photo.alt { opacity:0; transform:scale(.985); transition:opacity .45s ease,transform .6s cubic-bezier(.2,.7,.2,1) }
 .ic-gallery .plate-photo.alt.on { opacity:1; transform:none }
 .ic-gallery .tour:has(.alt.on) .still,.ic-gallery .tour:has(.alt.on) .frame { opacity:0!important; transition:opacity .45s ease }

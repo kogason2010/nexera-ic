@@ -1,4 +1,5 @@
 import {clamp, ramp, url, membrane, exchange} from './flow.js';
+import {createFlight} from './flight.js?v=5';
 
 // Retain React's module navigation, text, metrics, eluent slider and guided tour.
 // Only the imagery changes. Each enhancement falls back independently.
@@ -14,11 +15,10 @@ export function galleryView(progress,alternate=false) {
 }
 const descriptions={column:'Guard and analytical column, magnified',supp:'Anion suppressor, schematic',cell:'Conductivity cell, schematic'};
 
-/* One continuous Blender camera flight through the eight System views (Nexera-IC-Studio.blend).
-   Station k is view k+1. Between stations the camera glides, the drawer slides, the doors swing
-   and the IC-150D docks. Frames are 840 px; each stop shows a sharp 1100 px still of the same shot. */
-export const TOUR={stations:8, perMove:18, pack:8};
-TOUR.frames=(TOUR.stations-1)*TOUR.perMove+1;
+/* One continuous camera flight through the eight System views (Nexera-IC-Studio.blend), drawn
+   live by flight.js. Station k is view k+1. Between stations the camera glides, the drawer slides,
+   the doors swing and the IC-150D docks. Without WebGL 2 the section shows the eight stills. */
+export const STATIONS=8;
 const bounds=[0,.1,...Array.from({length:7},(_,i)=>Math.min(1,.1+(i+1)*.83/6))];
 bounds[8]=1;
 const share=.34;                       // fraction of each window spent moving at either end
@@ -34,53 +34,38 @@ export function tourAt(p) {
   return 7;
 }
 const tourStill=k=>url('tour-'+k);
-async function loadTour(frames,signal) {
-  const packs=Math.ceil(TOUR.frames/TOUR.pack);
-  let next=0;
-  async function worker(){
-    while(next<packs && !signal.aborted){
-      const n=next++;
-      const res=await fetch(new URL('./tour-'+String(n+1).padStart(2,'0')+'.bin',import.meta.url),{signal});
-      if(!res.ok) throw Error('Missing tour pack '+n);
-      const raw=await res.arrayBuffer(), data=new DataView(raw);
-      let start=0;
-      for(let j=0;start<raw.byteLength;j++){
-        if(data.getUint32(start)!==0x52494646 || data.getUint32(start+8)!==0x57454250) throw Error('Invalid WebP');
-        const end=start+data.getUint32(start+4,true)+8;
-        frames[n*TOUR.pack+j]=URL.createObjectURL(new Blob([raw.slice(start,end)],{type:'image/webp'}));
-        start=end;
-      }
-    }
-  }
-  await Promise.all([worker(),worker(),worker()]);
+/* A critically damped spring: it starts and stops gently, so wheel notches melt into one glide. */
+export function spring(x,v,goal,dt,time=.16) {
+  const w=2/time, k=Math.exp(-w*dt), d=x-goal, c=v+w*d;
+  return [goal+(d+c*dt)*k, (v-w*c*dt)*k];
 }
 
 function gallery(sticky,signal) {
   const stage=document.createElement('div');
   stage.className='ic-gallery';
   stage.innerHTML=`<div class="tour">
-      <img class="plate-photo frame" alt="" decoding="async">
       <img class="plate-photo still" alt="">
+      <canvas class="plate-photo frame" aria-hidden="true"></canvas>
       <img class="plate-photo alt" alt="">
     </div>
     <div class="plate-tools"><span>Blender illustration</span>
     <button type="button" aria-pressed="false">Inside</button></div>`;
-  const [frameImg,stillImg,altImg]=stage.querySelectorAll('.tour img');
+  const [stillImg,altImg]=stage.querySelectorAll('.tour img'), canvas=stage.querySelector('canvas');
   const tools=stage.querySelector('.plate-tools'), button=tools.querySelector('button'), note=tools.firstElementChild;
   const section=sticky.parentElement;
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const still=()=>reduced.matches || navigator.connection?.saveData;
-  const frames=[], stills=[];
-  let station=-1, alt=false, ticket=0, shown=-1, goal=0, raf=0, then=0, lastFrame=-1, ready=false, loading=false;
+  const stills=[];
+  let station=-1, alt=false, ticket=0, shown=-1, speed=0, goal=0, raf=0, then=0, ready=false, flight=null, flying=false, since=0;
 
-  // The eight sharp stills decode up front; the flight frames stream in when the section is near.
+  // The eight stills decode up front; the flight loads when the section is near.
   const decodeStill=k=>stills[k]??=(async()=>{const img=new Image();img.src=tourStill(k);await img.decode();return img.src})();
-  Promise.all(Array.from({length:TOUR.stations},(_,k)=>decodeStill(k))).then(()=>{
+  Promise.all(Array.from({length:STATIONS},(_,k)=>decodeStill(k))).then(()=>{
     if(signal.aborted)return;
     ready=true;
     sticky.append(stage);
     sticky.classList.add('has-plates');
-    wake();
+    sync();
   }).catch(()=>{sticky.classList.remove('has-plates');stage.remove()});
 
   function showAlt() {
@@ -110,40 +95,44 @@ function gallery(sticky,signal) {
       stillImg.src=tourStill(k);
       stillImg.alt=titles[k];
     }
-    const moving=frames.length>=TOUR.frames && !frames.includes(undefined) && !still();
-    if(moving){
-      const f=Math.round(g*TOUR.perMove);
-      if(f!==lastFrame){ frameImg.src=frames[f]; lastFrame=f; }
-      frameImg.style.opacity=1;
-      stillImg.style.opacity=1-ramp(0,.05,off);
-    } else {
-      // Without the flight frames, cross between the stills.
-      frameImg.style.opacity=0;
-      stillImg.style.opacity=1;
-    }
+    const live=flying && !still() && !!flight.draw(g);
+    canvas.style.opacity=live?1:0;
+    // Once the canvas has faded in, the still leaves, or it would show through the soft edges.
+    if(!live){ since=0; stillImg.style.opacity=1 }
+    else if(!since){ since=performance.now(); setTimeout(()=>{if(since&&!signal.aborted)stillImg.style.opacity=0},300) }
+  }
+  function size() {
+    // The canvas keeps the 5 : 4 shape of the renders; CSS fits it the way it fits the stills.
+    const box=canvas.parentElement.getBoundingClientRect(), scale=Math.min(2,devicePixelRatio||1);
+    const w=Math.round(Math.min(box.width,box.height*1.25,1100)*scale);
+    if(w>0 && canvas.width!==w){ canvas.width=w; canvas.height=Math.round(w*.8) }
   }
   function frame(now) {
     raf=0;
-    const dt=Math.min(.05,(now-then)/1000); then=now;
-    if(still() || shown<0) shown=goal; else shown+=(goal-shown)*(1-Math.exp(-dt/.12));
-    if(Math.abs(goal-shown)<1e-4) shown=goal;
+    const dt=Math.min(.25,Math.max(0,(now-then)/1000)); then=now;
+    if(still() || shown<0){ shown=goal; speed=0 }
+    else [shown,speed]=spring(shown,speed,goal,dt);
+    if(Math.abs(goal-shown)<2e-5 && Math.abs(speed)<1e-3){ shown=goal; speed=0 }
     render(shown);
     if(shown!==goal) raf=requestAnimationFrame(frame);
   }
   function wake(){ if(ready && !raf){ then=performance.now(); raf=requestAnimationFrame(frame); } }
+  function takeOff() {
+    try { flight=createFlight(canvas,signal,()=>{if(flying)wake()}) }
+    catch(err) { flight={}; console.warn('Keeping System stills',err); return }
+    size();
+    flight.load().then(()=>{flying=true;wake()}).catch(err=>{if(!signal.aborted)console.warn('Keeping System stills',err)});
+  }
+  addEventListener('resize',()=>{size();wake()},{signal});
   const sync=()=>{
     const box=section.getBoundingClientRect();
-    if(!loading && !still() && box.top<innerHeight*2.5 && box.bottom>-innerHeight){
-      loading=true;
-      loadTour(frames,signal).then(wake).catch(err=>{frames.length=0;console.warn('Keeping System stills',err)});
-    }
+    if(ready && !flight && !still() && box.top<innerHeight*2.5 && box.bottom>-innerHeight) takeOff();
     if(box.top>innerHeight*1.8 || box.bottom<-innerHeight)return;
     goal=tourAt(-box.top/Math.max(1,box.height-innerHeight));
     wake();
   };
   signal.addEventListener('abort',()=>{
     cancelAnimationFrame(raf);
-    frames.forEach(f=>f&&URL.revokeObjectURL(f));
     sticky.classList.remove('has-plates');stage.remove();
   });
   return sync;
