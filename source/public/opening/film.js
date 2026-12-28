@@ -1,5 +1,5 @@
 import { ramp, clamp, swatches, measure, plot, url } from './flow.js';
-import { enhanceSections } from './sections.js';
+import { enhanceSections } from './sections.js?v=4';
 import { createWorld, VALVE, COLUMN, SUPP, CELL, MOMENTS, S, timeAt } from './world.js';
 
 const asset = name => new URL(name, import.meta.url).href;

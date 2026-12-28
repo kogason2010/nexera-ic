@@ -3,7 +3,13 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { bands, signal, moveBands, measure, exchange, plot, column, membrane, cell } from '../../opening/flow.js';
 
-import { galleryView } from '../../opening/sections.js';
+import { galleryView, tourAt, TOUR } from '../../opening/sections.js';
+// The System flight: stills hold in the middle of each module window (where the module buttons
+// scroll to), the position only ever moves forward, and the frame count matches the packs.
+for(let i=0;i<6;i++) assert.equal(tourAt(.1+(i+.5)/6*.83),i+1);
+assert.equal(tourAt(.05),0); assert.equal(tourAt(.97),7);
+for(let p=0,last=0;p<=1;p+=.001){ const g=tourAt(p); assert(g>=last-1e-9); last=g; }
+assert.equal(TOUR.frames,127);
 import { bandAt, timeAt, S } from '../../opening/world.js';
 // The flow world: every band reaches the middle of the conductivity cell at its EPA retention time,
 // and the faster bands lead all the way along the path.
@@ -18,17 +24,18 @@ for(const [i,time] of [0,...Array.from({length:6},(_,j)=>.1+(j+.5)*.83/6),1].ent
   assert.equal(galleryView(time,true).name,alternate[i]);
 }
 
-const files=['film.js','flow.js','world.js','studio.css','sections.js','valve.webp','system.webp',
+const files=['film.js','flow.js','world.js',
+  ...Array.from({length:16},(_,i)=>'tour-'+String(i+1).padStart(2,'0')+'.bin'),'studio.css','sections.js','valve.webp','system.webp',
   ...Array.from({length:12},(_,i)=>'motion-'+String(i+1).padStart(2,'0')+'.bin'),
   ...['s000','system','compact','s084','tray-small','column','supp','cell','column-small','supp-small','cell-small',
-    ...Array.from({length:9},(_,i)=>'IC-'+(i+1))].map(n=>'art/'+n+'.webp')];
+    ...Array.from({length:9},(_,i)=>'IC-'+(i+1)),...Array.from({length:8},(_,i)=>'tour-'+i)].map(n=>'art/'+n+'.webp')];
 for(const file of files){
   const primary=await readFile('opening/'+file);
   assert.deepEqual(await readFile('source/public/opening/'+file),primary,file);
   if(file.startsWith('art/')){
     const name=file.slice(4,-5);
     const widths={s000:3840,system:2000,compact:1100,s084:1800,'tray-small':1050,'IC-1':1350,'IC-9':1350};
-    const width=widths[name] ?? (name.startsWith('IC-') ? 1100 : name.endsWith('-small') ? 960 : 1728);
+    const width=widths[name] ?? (name.startsWith('IC-') || name.startsWith('tour-') ? 1100 : name.endsWith('-small') ? 960 : 1728);
     const height=width===960 || width===1728 ? width*9/16 : width*.8;
     assert.equal(primary.toString('ascii',12,16),'VP8X');
     assert.equal(primary.readUIntLE(24,3)+1,width,file);
@@ -43,7 +50,7 @@ for(const file of files){
       count++;
     }
     assert.equal(start,primary.length);
-    assert.equal(count,file.endsWith('.bin')?7:1);
+    assert.equal(count,file.startsWith('tour-16')?7:file.startsWith('tour-')&&file.endsWith('.bin')?8:file.endsWith('.bin')?7:1);
   }
 }
 
@@ -83,4 +90,4 @@ for(const [i,band] of bands.entries()){
   measure(root,band[1]);
   assert.equal(children['.pulse g'][i].transform,'translate(0 0)');
 }
-console.log('Studio assets, flow-world timing, gallery views, frame packs, band motion, exchange direction and peak synchronization passed.');
+console.log('Studio assets, flow-world timing, System flight, gallery views, frame packs, band motion, exchange direction and peak synchronization passed.');

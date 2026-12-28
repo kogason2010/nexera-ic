@@ -70,9 +70,12 @@
 .ic-story .visual .portrait { max-width:none }
 .instrument__sticky.has-plates .instrument-canvas,.instrument__sticky.has-plates .instrument__callouts,.instrument__sticky.has-plates .instrument__note {display:none!important}
 .ic-gallery { position:absolute; inset:calc(var(--nav-h) + 3vh) 5.6vw max(14vh,98px) 42%; display:flex; align-items:center; justify-content:center; z-index:1; pointer-events:none }
-.ic-gallery .plate-photo { width:100%; height:calc(100% - 45px);margin-bottom:45px; object-fit:contain }
-.ic-gallery .plate-photo:not(.plain) { animation:plate-in .45s ease both }
-@keyframes plate-in { from {opacity:.3;transform:translateY(5px)} to {opacity:1;transform:none} }
+.ic-gallery .tour { position:relative; width:100%; height:calc(100% - 45px); margin-bottom:45px }
+.ic-gallery .plate-photo { position:absolute; inset:0; width:100%; height:100%; object-fit:contain }
+.ic-gallery .plate-photo.frame { opacity:0 }
+.ic-gallery .plate-photo.alt { opacity:0; transform:scale(.985); transition:opacity .45s ease,transform .6s cubic-bezier(.2,.7,.2,1) }
+.ic-gallery .plate-photo.alt.on { opacity:1; transform:none }
+.ic-gallery .tour:has(.alt.on) .still,.ic-gallery .tour:has(.alt.on) .frame { opacity:0!important; transition:opacity .45s ease }
 .ic-gallery .plate-tools { display:flex; align-items:center; gap:.85em; position:absolute; bottom:0; margin:auto; font:12px 'IBM Plex Mono',monospace; color:#afc9dc; text-shadow:0 1px 3px black }
 .ic-gallery button { pointer-events:auto; border:1px solid #9edaff65; color:#bcf4ff; background:#061424e6; font:inherit; border-radius:40px; padding:.62em 1.2em; cursor:pointer }
 .ic-gallery button:hover,.ic-gallery button:focus-visible { border-color:#9eefff; color:white }
@@ -118,7 +121,7 @@
   .ic-story .trace { width:94% }
   .ic-gallery {inset:23% 5% 42%}
   .ic-gallery .plate-tools {bottom:-.85em;font-size:10px}
-  .ic-gallery .plate-photo {height:calc(100% - 24px);margin-bottom:24px}
+  .ic-gallery .tour {height:calc(100% - 24px);margin-bottom:24px}
   .has-plates .instrument__head,.has-plates .instrument__detail {width:100%; max-width:none}
   .has-plates .instrument__head .section-index { margin-bottom:8px }
   .has-plates .instrument__head .h-md {font-size:min(5.5vw,3svh)}
@@ -140,11 +143,16 @@
   .ic-story .meter {width:36%}
 }
 @media(prefers-reduced-motion:reduce) {
- .ic-gallery .plate-photo:not(.plain) {animation:none}
+ .ic-gallery .plate-photo.alt {transition:none}
 }
 /* Allow longer reads in the guided tour. The jump links still use measured section bounds. */
 @media (prefers-reduced-motion:no-preference) {
   #top.hero {height:980vh}
+  /* Room for the System camera flight: about two thirds of a screen per move. */
+  #technology.instrument:has(> .has-plates) {height:820vh}
+}
+@media (prefers-reduced-motion:no-preference) and (max-width:900px) {
+  #technology.instrument:has(> .has-plates) {height:720vh}
 }
 @media(min-width:1900px) {
   .studio-ready .hero__intro,.ic-story .copy,.ic-story .meter {left:max(5vw,calc(50% - 1040px))}
