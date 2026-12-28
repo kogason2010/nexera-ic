@@ -1,52 +1,28 @@
-// Optional progressive enhancement shared by Vite's public directory and GitHub Pages.
-// The React hero remains functional if the module or render assets cannot load.
+import { ramp, clamp, swatches, column, membrane, cell, measure, moveBands, exchange, plot, url } from './flow.js';
+import { enhanceSections } from './sections.js';
+
 const asset = name => new URL(name, import.meta.url).href;
-const markup = `<style>
-:host {
-  position:absolute; inset:0; pointer-events:none; overflow:hidden;
-  background: radial-gradient(ellipse at 75% 48%,#122339,transparent 62%), #060a11;
-  --soft:#a0b5cb; --mono:'IBM Plex Mono',monospace;
-}
-* { box-sizing:border-box }
-#stage {
-  position:absolute; width:min(53vw,92svh); aspect-ratio:10/9;
-  top:50%; left:73.5%; transform:translate(-50%,-50%); isolation:isolate;
-}
-#optics,#valve{position:absolute;inset:0;mask-image:linear-gradient(90deg,transparent,#000 14%,black 86%,transparent),linear-gradient(0deg,transparent,black 13%,black 82%,transparent);mask-composite:intersect}
-#optics img,#valve img,#valve svg{display:block;position:absolute;width:100%;height:100%;inset:0}#valve{opacity:0}
-#focus{position:absolute;width:7%;aspect-ratio:1;border:1.5px solid #8feaff;border-radius:50%;left:50.35%;top:46.3%;transform:translate(-50%,-50%);box-shadow:0 0 15px #40cfff77,inset 0 0 10px #40cfff77;opacity:0}
-#focus:after{position:absolute;content:'';inset:-22%;border:1px solid #92e8ff80;border-radius:50%}
-
-article {
-  position:absolute; top:50%; left:var(--gutter,6vw);
-  width:min(41vw,640px); transform:translateY(-50%);
-}
-h2 { color:#f3f7ff; font:400 min(6vw,11svh)/1 'Inter Tight',sans-serif; letter-spacing:-.055em; margin:.32em 0 }
-.wash { color:transparent; background:linear-gradient(105deg,#ddf4ff,#83ddff,#bfacff); background-clip:text }
-p { color:#becadd; font:400 clamp(14px,1.3vw,21px)/1.56 Inter,sans-serif; margin:0; max-width:26em }
-.tag,.label,.legend { font:12px var(--mono); color:#a5d9f5; letter-spacing:.075em; text-transform:uppercase }
-.tag { position:absolute; bottom:11%; left:73.5%; transform:translateX(-50%); color:var(--soft); font-size:10px; white-space:nowrap }
-.legend { display:flex; gap:2em; margin-top:1.5em; color:#d1dff1 }
-.legend span:before { content:''; display:inline-block; width:15px; height:3px; margin:0 .7em .3em 0; background:#55e9ff }
-.legend span+span:before { background:#ff93cf }
-@media(max-width:900px) {
-  #stage { top:28%; left:50%; width:min(88vw,42svh) }
-  .tag { display:none }
-  article { top:66%; width:83vw }
-  h2 { font-size:min(10vw,6svh) }
-  p { font-size:clamp(13px,1.86svh,17px); max-width:34em }
-  .label,.legend { font-size:10px }
-}
-@media(max-width:900px) and (orientation:landscape) {
-  #stage { top:48%; left:74%; width:min(49vw,79svh) }
-  article { width:41vw; top:51% }
-  h2 { font-size:9svh }
-}
-</style>
-
-<div id="stage">
-<div id="optics"><img id="base" alt="Blender rendering of the autosampler and ion chromatograph" data-src="system.webp"><img alt="" id="next"><div id="focus"></div></div>
-<div id="valve"><img data-src="valve.webp" alt="Illustrative six-port injection valve with sample loop">
+const smooth = x => ramp(0,1,x);
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const staticMode = () => reduced.matches || navigator.connection?.saveData;
+const copy = (label,title,body,legend='') =>
+  `<div class="copy" aria-hidden="true"><div class="heading">${label}</div><h2>${title}</h2><p>${body}</p>${legend}</div>`;
+const markup = () => `
+  <div class="visual">
+    <div class="scene intro">
+      <div id="optics">
+        <picture>
+          <source media="(max-width:900px)" sizes="min(94vw,44svh)"
+            srcset="${url('compact')} 1100w, ${url('system')} 2000w">
+          <img class="portrait" id="product" alt="SI-150 autosampler and IC-150 with two reservoirs"
+            sizes="min(52vw,92svh)" srcset="${url('system')} 2000w, ${url('s000')} 3840w"
+            src="${url('system')}" fetchpriority="high">
+        </picture>
+        <img class="travel" id="travel" alt="">
+        <img class="portrait" id="tray" srcset="${url('tray-small')} 1050w, ${url('s084')} 1800w"
+          sizes="(max-width:900px) 90vw, 52vw" src="${url('s084')}" alt="Open SI-150 sample tray">
+      </div>
+      <div id="valve"><img src="${asset('valve.webp')}" alt="Illustrative six-port injection valve with sample loop">
 <svg id="circuit" viewBox="-50 -45 100 90" fill="none" stroke-linecap="round" stroke-linejoin="round">
 <defs>
 <path id="loop" d="M-13.423 -7.75 C-34 -19 -37 -12 -37 0 C-37 25 -27 34 0 34 C22 34 35 28 35 19 C35 12 26 7.75 13.423 7.75"/>
@@ -61,21 +37,40 @@ p { color:#becadd; font:400 clamp(14px,1.3vw,21px)/1.56 Inter,sans-serif; margin
 <g id="rotor" stroke="#dbe7f4" stroke-width=".58"><use href="#bridge"/><use href="#bridge" transform="rotate(120)"/><use href="#bridge" transform="rotate(240)"/></g>
 <g id="traces"></g>
 </svg></div>
-</div>
-
-<article style="opacity:0"><div class="label">SI-150 &nbsp; / &nbsp; Autosampler</div><h2>One vial,<br><span class="wash">one sample.</span></h2><p>The autosampler draws water from the selected vial and transfers it to the sample loop.</p></article>
-<article style="opacity:0"><div class="label" id="mode">Injection &nbsp; / &nbsp; Load</div><h2 id="heading">Fill the<br><span class="wash">sample loop.</span></h2><p id="explain">The sample fills the loop while the eluent flows directly to the column.</p>
-<div class="legend"><span>Eluent</span><span>Sample</span></div></article>
-<div class="tag" id="tag"></div>`;
-
-const clamp = x => Math.max(0, Math.min(1, x));
-function smooth(x) {
-  const p = clamp(x);
-  return p * p * (3 - 2 * p);
-}
+    </div>
+    <div class="scene separate">${column()}</div>
+    <div class="scene suppress">${membrane()}</div>
+    <div class="scene detect">
+      ${cell()}
+      <div class="trace">
+        <div class="readout"><span>Conductivity</span><span class="minute">0.00 min</span></div>
+        ${plot()}
+        <div class="scale">EPA 300.1 Part A · illustrative reconstruction</div>
+      </div>
+    </div>
+  </div>
+  ${copy('SI-150 &nbsp; / &nbsp; Autosampler','One vial,<br><span class="wash">one sample.</span>',
+    'The autosampler draws water from a selected vial and transfers it to the sample loop.')}
+  <div class="copy" aria-hidden="true">
+    <div class="heading" id="mode">Injection</div><h2 id="heading"></h2><p id="explain"></p>
+    <div class="legend"><span>Eluent</span><span>Sample</span></div>
+  </div>
+  ${copy('02 &nbsp; / &nbsp; Separation','Inside the<br><span class="wash">column.</span>',
+    'The guard protects the analytical column. Inside it, seven anions compete with carbonate for positively charged sites on the resin. Fluoride moves ahead as more strongly retained ions fall behind.',
+    '<div class="ions">'+swatches+'</div>')}
+  ${copy('03 &nbsp; / &nbsp; Suppression','A quieter<br><span class="wash">baseline.</span>',
+    'Hydrogen ions cross the membrane into the eluent as sodium ions leave. Carbonate becomes weakly conducting carbonic acid, making the sample ions easier to detect.',
+    '<div class="legend exchange-key"><span>H⁺ enters</span><span>Na⁺ leaves</span></div>')}
+  ${copy('04 &nbsp; / &nbsp; Detection','From ion<br><span class="wash">to signal.</span>',
+    'Each band passes between the electrodes of the conductivity cell. Watch the trace rise as the band arrives and fall as it clears the cell.')}
+  ${copy('05 &nbsp; / &nbsp; Results','Seven ions,<br><span class="wash">one run.</span>',
+    'Fluoride reaches the detector first. Sulfate arrives at about 18.4 minutes. Each peak marks a different anion in the drinking water standard.',
+    '<div class="ions">'+swatches+'</div>')}
+  <div class="decoration"></div>
+  <div class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>`;
 
 // Draw both rotor positions and the fluid fronts from one reversible timeline.
-function sequence(root, frameURL, stride = 1) {
+function sequence(root, frames) {
   const $ = id => root.querySelector('#' + id);
   const svg = 'http://www.w3.org/2000/svg';
   const ice = '#09c9ff', rose = '#fb349b';
@@ -111,16 +106,20 @@ function sequence(root, frameURL, stride = 1) {
   let last = -1, injecting;
   function update(t) {
     const mix = smooth((t - 7.48)/.98);
-    const f = Math.min(84, t < 2 ? 6*t : 12 + 16*(t-2));
-    const a = Math.floor(f/stride)*stride, b = Math.min(84,a+stride);
-    if (a !== last) {
-      $('base').src = frameURL(a);
-      $('next').src = frameURL(b);
-      last = a;
+    const inFlight = frames[84] && !staticMode();
+    const travel = inFlight ? ramp(2.5,3.05,t)*(1-ramp(5.8,6.4,t)) : 0;
+    const tray = inFlight ? ramp(5.8,6.4,t) : ramp(4,4.8,t);
+    // Keep full resolution in both holding positions. Do not blend adjacent
+    // motion images. Doing that doubles fine edges on the rail and the lettering.
+    const f = Math.round(84*ramp(2.5,6.4,t));
+    if (travel && f !== last) {
+      $('travel').src = frames[f];
+      last = f;
     }
-    $('next').style.opacity = (f-a)/stride;
+    $('travel').style.opacity = travel;
+    $('product').style.opacity = (1-tray)*(1-travel);
+    $('tray').style.opacity = tray;
     $('optics').style.opacity = 1-mix;
-    $('focus').style.opacity = smooth((t-6.52)/.28)*(1-mix);
     $('valve').style.opacity = mix;
     if (mix <= 0) return;
     const sw = smooth((t-11.22)/.58);
@@ -167,99 +166,129 @@ async function loadGroup(group, frames, signal) {
     start = end;
   }
 }
+
+const between = (x,a,b,span=.012) => ramp(a-span,a+span,x)*(1-ramp(b-span,b+span,x));
+const bounds = [0,.18,.42,.58,.86,1];
+const captions = [
+  'SI-150 + IC-150 · Blender illustration','Sample tray · illustrative configuration',
+  'Six-port injection valve · flow schematic','Guard + analytical column · magnified resin bed',
+  'Anion suppressor · membrane cross-section','Conductivity cell · schematic',''
+];
+
+function director(layer, frames) {
+  const copies = [...layer.querySelectorAll('.copy')];
+  const scenes = [...layer.querySelectorAll('.scene')];
+  const bars = [...layer.querySelectorAll('.meter i')];
+  const opening = sequence(layer,frames);
+  const caption = layer.querySelector('.decoration');
+  const result = layer.querySelector('.trace');
+  const electrode = layer.querySelector('.cut-cell');
+  return p => {
+    const start = .065, valveAt = .091;
+    const a = [start,valveAt,.18,.42,.58,.86,1.1];
+    const soften = staticMode() ? .0002 : .006;
+    let current = -1;
+    copies.forEach((el,i)=>{
+      const weight=ramp(a[i],a[i]+soften,p)*(1-ramp(a[i+1]-soften,a[i+1],p));
+      if (p>=a[i]) current=i;
+      el.style.opacity=weight;
+      el.setAttribute('aria-hidden',String(weight<.5));
+    });
+    const cuts = [-.1,.18,.42,.58,1.1];
+    scenes.forEach((el,i)=>{
+      const visible=between(p,cuts[i],cuts[i+1],soften);
+      el.style.opacity=visible;
+      el.style.visibility=visible ? 'visible' : 'hidden';
+      el.classList.toggle('active', visible >= .5);
+      el.setAttribute('aria-hidden',String(visible<.5));
+    });
+    if(p<.195) opening(Math.min(15,p*15/.169));
+    if(p>.165 && p<.44) moveBands(scenes[1],clamp((p-.18)/.24));
+    if(p>.4 && p<.6) exchange(scenes[2],Math.max(0,p-.4)*20);
+    if(p>.56) {
+      // Reach the first peak shortly after detection starts. The peak and band
+      // use the same time, including when the visitor scrolls in reverse.
+      const minutes=20*clamp((p-.58)/.28);
+      measure(scenes[3],minutes);
+      const r = ramp(.835,.9,p);
+      electrode.style.opacity=1-r;
+      electrode.style.transform=`translateY(${-10*r}%)`;
+      result.style.transform=`translateY(${-46*r}%) scale(${1+.04*r})`;
+    }
+    caption.textContent=captions[current+1];
+    caption.hidden=current>=4;
+    bars[0].parentElement.style.opacity=ramp(.07,.1,p);
+    bars.forEach((el,i)=>el.style.setProperty('--n',100*clamp((p-bounds[i])/(bounds[i+1]-bounds[i]))+'%'));
+  };
+}
+
+// Keep scroll, keyboard navigation and the existing guided tour on one timeline.
 async function mount(sticky) {
-  const hero = sticky.parentElement;
-  const frames = [asset('system.webp')];
   const controller = new AbortController();
   const {signal} = controller;
   const layer = document.createElement('div');
-  layer.setAttribute('class', 'ic-opening');
-  const root = layer.attachShadow({mode:'open'});
-  root.innerHTML = markup;
-  const style = document.createElement('style');
-  style.textContent = `
-    .hero__sticky.has-film .hero__product {visibility:hidden!important}
-    .has-film .ic-opening {z-index:2}
-    .has-film .hero__intro, .has-film .hero__scroll {z-index:3}
-    .has-film .hero__intro {pointer-events:none}
-    .has-film.show-film .hero__captions, .has-film.show-film .hero__rail {visibility:hidden}
-  `;
-  function cleanup() {
-    if (signal.aborted) return;
+  layer.className='ic-story';
+  layer.innerHTML=markup();
+  const frames=[asset('system.webp')];
+  const hero=sticky.parentElement;
+  let raf=0;
+  const stop = () => {
+    cancelAnimationFrame(raf);
     controller.abort();
+    frames.slice(1).forEach(f=>URL.revokeObjectURL(f));
+    sticky.classList.remove('studio-ready');
     layer.remove();
-    style.remove();
-    sticky.classList.remove('has-film','show-film');
-    frames.slice(1).forEach(url => URL.revokeObjectURL(url));
-  }
+  };
+  const style=document.getElementById('studio-style');
   try {
-    const imgs = [...root.querySelectorAll('img[data-src]')];
-    for (const image of imgs) image.src = asset(image.dataset.src);
-    await Promise.all(imgs.map(image => image.decode()));
-    if (!sticky.isConnected) return;
-    document.head.append(style);
+    if (!style?.sheet) throw Error('Studio stylesheet unavailable');
+    const images=[...layer.querySelectorAll('img[src]')];
+    await Promise.all(images.map(img=>img.decode()));
+    if(!sticky.isConnected) return stop();
     sticky.append(layer);
-    sticky.classList.add('has-film');
-    const [sampler, valve] = root.querySelectorAll('article');
-    const caption = root.querySelector('#tag');
-    const stage = root.querySelector('#stage');
-    const paint = sequence(root, i => frames[i] || frames[0]);
-    const mobile = matchMedia('(max-width:900px)');
-    let ready = false, prev = -1;
-    function sync() {
-      if (!sticky.isConnected) return cleanup();
-      const box = hero.getBoundingClientRect();
-      const progress = clamp(-box.top / Math.max(1, box.height - window.innerHeight));
-      // The original ion-exchange scene begins at progress 0.18.
-      const end = ready ? .18 : .077;
-      const alpha = 1 - smooth((progress - end + .014)/.014);
-      if (!alpha && prev === 0) return;
-      prev = alpha;
-      layer.style.opacity = alpha;
-      layer.hidden = !alpha;
-      sticky.classList.toggle('show-film', alpha > .5);
-      if (!alpha) return;
-      const t = ready ? Math.min(15, progress * 15 / .169) : 0;
-      paint(t);
-      const tray = smooth((t - 5.96)/.7), cut = smooth((t - 7.64)/.72);
-      sampler.style.opacity = tray * (1-cut);
-      sampler.setAttribute('aria-hidden', String(tray * (1-cut) < .5));
-      valve.style.opacity = cut;
-      valve.setAttribute('aria-hidden', String(cut < .5));
-      if (mobile.matches) {
-        stage.style.top = (25 + 5*tray)+'%';
-        stage.style.width = 'min(89vw,'+(34 + 12*tray)+'svh)';
-      } else {
-        stage.style.top = stage.style.width = '';
-      }
-      caption.textContent = t < 4 ? 'SI-150 + IC-150 · Illustrative model' :
-        t < 8 ? 'Illustrative sample tray' : 'Six-port valve · Schematic';
+    const render = director(layer,frames);
+    const update = () => {
+      raf=0;
+      if(!sticky.isConnected) return stop();
+      const rect=hero.getBoundingClientRect();
+      if(rect.bottom<0) return;
+      render(clamp(-rect.top/Math.max(1,rect.height-window.innerHeight)));
+    };
+    const schedule=()=>{if(!raf) raf=requestAnimationFrame(update)};
+    update();
+    sticky.classList.add('studio-ready');
+    window.addEventListener('scroll',schedule,{passive:true,signal});
+    window.addEventListener('resize',schedule,{signal});
+    reduced.addEventListener('change',schedule,{signal});
+    enhanceSections(signal).catch(err=>console.warn("Keeping original system view",err));
+    if(staticMode())return;
+    // Load the original moving camera only for the short travelling shot.
+    // The system, tray and later scenes do not depend on these requests.
+    const buffer=[];
+    let cursor=0;
+    async function read() {
+      while(cursor<12 && !signal.aborted) await loadGroup(cursor++,buffer,signal);
     }
-    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-    reduced.addEventListener('change',cleanup,{signal});
-    window.addEventListener('scroll',sync,{passive:true,signal});
-    window.addEventListener('resize',sync,{signal});
-    sync();
-    if (reduced.matches || navigator.connection?.saveData || signal.aborted) return;
-    let cursor = 0;
-    async function load() {
-      while (cursor < 12 && !signal.aborted) await loadGroup(cursor++,frames,signal);
+    try {
+      await Promise.all([read(),read(),read()]);
+      frames.push(...buffer.slice(1));
+      schedule();
+    } catch {
+      buffer.forEach(f=>URL.revokeObjectURL(f));
     }
-    await Promise.all([load(),load(),load()]);
-    ready = true;
-    if (!signal.aborted) sync();
-  } catch (error) {
-    cleanup();
+  } catch(err) {
+    stop();
+    console.warn('Using the built-in IC scene',err);
   }
 }
-
 function start() {
-  const sticky = document.querySelector('#top .hero__sticky');
-  if (!sticky) return false;
+  const sticky=document.querySelector('#top .hero__sticky');
+  if(!sticky) return false;
   mount(sticky);
   return true;
 }
-if (!start()) {
-  const observer = new MutationObserver(() => { if (start()) observer.disconnect(); });
-  observer.observe(document.getElementById('root'), {childList:true,subtree:true});
+if(!start()) {
+  const watcher=new MutationObserver(()=>{ if(start()) watcher.disconnect() });
+  watcher.observe(document.getElementById('root'),{childList:true,subtree:true});
 }
+

@@ -7,17 +7,23 @@ A cinematic, interactive explainer of ion chromatography built around the Shimad
 > Independent, unofficial project. Not affiliated with, sponsored or endorsed by Shimadzu Corporation.
 > Nexera, Shim-pack and Shim-vial are trademarks of Shimadzu Corporation or its affiliated companies.
 
-- **Repository root:** the built static site, served by GitHub Pages.
+- **Repository root:** the built static site. Publishing to the Pages branch is a separate step.
 - **`source/`:** the full React, three.js and GSAP project. See `source/README.md`.
 
-## Blender opening
+## Blender tour
 
-The first 18% of the sticky hero uses a reversible system, tray and six-port injection sequence. The main site still owns the navigation, intro copy, scroll progress, tour and WebGL separation scene. Scroll up to replay the opening. The valve and its channels illustrate the switching principle. They are not manufacturer CAD or plumbing instructions.
+Scroll from the sample tray through the injection valve, column, membrane and conductivity cell. Reverse scrolling retraces the animation. In **System**, choose a module to see its installed view. Use **Inside** or **Cutaway** where available to inspect the interior. The instrument views and magnified sections are independent illustrations. Dimensions, fluid timing, particle sizes and plumbing in the visuals are schematic.
 
-The canonical files are in `source/public/opening/`. The matching `opening/` directory is the static Pages copy. Keep the two synchronized when deploying manually. Vite copies the public directory on build.
+### Rendering and data
 
-- `film.js` mounts a scoped visual layer after the hero appears. It falls back to the site's own hero on failure. With reduced motion or data saving enabled it uses a still and skips the moving frame packs.
-- `system.webp` is frame 0. Each of the twelve numbered packs is seven consecutive WebP files concatenated in order, with no additional headers. Frame 1 starts pack 01. Read the little-endian RIFF length at byte 4 and add 8 for the complete file size. The loader validates all 84 boundaries.
-- `valve.webp` is an orthographic Blender render. Its animated SVG paths share the camera's 100 by 90 field. The cyan trace is eluent and pink is sample.
+- The opening uses a 3840 × 3072 Blender Cycles master with 2000 and 1100 pixel variants. The open tray uses a separate 1800 × 1440 master. The column, suppressor and cell use 1728 × 972 transparent renders with 960 pixel variants. These five masters used adaptive sampling with a 32 sample ceiling.
+- The short camera move uses the existing 840 pixel frame sequence. It returns to a detailed still at either end. Each of the 12 motion packs contains seven consecutive WebP images. Each RIFF file ends eight bytes after its declared size. If any pack fails, the two stills still work. Reduced motion and data saving skip the packs.
+- The six-port valve uses the existing orthographic image. The cyan path shows eluent and the pink path shows sample. The three new cutaways share a 160 × 90 camera field with their SVG overlays.
+- The seven anion positions, peak times and trace follow the Part A example in `source/src/data/nexera.ts`. The trace is an illustrative reconstruction. The original interactive data section retains its own controls, references and method notes.
+- The System section loads the nine rendered views from the Nexera IC Water study on demand. These are pre-rendered images. The site does not need a Blender installation.
 
-For review, check the first screen, open tray, load and inject positions, then scroll past the guard column into ion exchange. Check reverse scrolling, the guided tour, narrow screens, and the reduced-motion fallback.
+### Maintenance
+
+Keep `source/public/opening/` and the static copy in `opening/` identical. Vite copies the public directory when building. Both HTML entry points load the stylesheet and the module. The original React scene remains available if the image set fails to load.
+
+Run `node source/tests/studio.mjs` from the repository root with Node 22.12+ to verify the two copies, frame boundaries and signal timing. For a visual review, serve the repository root with `python -m http.server 8000 --bind 127.0.0.1` and open `http://127.0.0.1:8000/`. Check the title at phone and desktop widths, scrub the valve in both directions, follow the seven peaks, switch between System views and try reduced motion.

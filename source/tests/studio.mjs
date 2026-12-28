@@ -1,0 +1,78 @@
+// Run with Node 22+ from the repository root: node source/tests/studio.mjs
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { bands, signal, moveBands, measure, exchange, plot, column, membrane, cell } from '../../opening/flow.js';
+
+import { galleryView } from '../../opening/sections.js';
+const alternate=['IC-9','IC-1','IC-9','column','supp','cell','IC-8','IC-7'];
+for(const [i,time] of [0,...Array.from({length:6},(_,j)=>.1+(j+.5)*.83/6),1].entries()){
+  assert.equal(galleryView(time).name,'IC-'+(i+1));
+  assert.equal(galleryView(time,true).name,alternate[i]);
+}
+
+const files=['film.js','flow.js','studio.css','sections.js','valve.webp','system.webp',
+  ...Array.from({length:12},(_,i)=>'motion-'+String(i+1).padStart(2,'0')+'.bin'),
+  ...['s000','system','compact','s084','tray-small','column','supp','cell','column-small','supp-small','cell-small',
+    ...Array.from({length:9},(_,i)=>'IC-'+(i+1))].map(n=>'art/'+n+'.webp')];
+for(const file of files){
+  const primary=await readFile('opening/'+file);
+  assert.deepEqual(await readFile('source/public/opening/'+file),primary,file);
+  if(file.startsWith('art/')){
+    const name=file.slice(4,-5);
+    const widths={s000:3840,system:2000,compact:1100,s084:1800,'tray-small':1050,'IC-1':1350,'IC-9':1350};
+    const width=widths[name] ?? (name.startsWith('IC-') ? 1100 : name.endsWith('-small') ? 960 : 1728);
+    const height=width===960 || width===1728 ? width*9/16 : width*.8;
+    assert.equal(primary.toString('ascii',12,16),'VP8X');
+    assert.equal(primary.readUIntLE(24,3)+1,width,file);
+    assert.equal(primary.readUIntLE(27,3)+1,height,file);
+  }
+  if(file.endsWith('.webp')||file.endsWith('.bin')){
+    let start=0,count=0;
+    while(start<primary.length){
+      assert.equal(primary.toString('ascii',start,start+4),'RIFF');
+      assert.equal(primary.toString('ascii',start+8,start+12),'WEBP');
+      start+=primary.readUInt32LE(start+4)+8;
+      count++;
+    }
+    assert.equal(start,primary.length);
+    assert.equal(count,file.endsWith('.bin')?7:1);
+  }
+}
+
+const data=await readFile('source/src/data/nexera.ts','utf8');
+const palette=await readFile('source/src/utils/chroma.ts','utf8');
+for(const [symbol,time,height,color] of bands){
+  assert(data.split('export const EPA_A')[1].split('export const EPA_B')[0].includes(`formula: '${symbol}', tR: ${time}`));
+  assert(palette.includes(color));
+  assert(Math.abs(signal(time)-height-.06)<.01);
+}
+assert.equal(bands.length,7);
+for(const render of [column,membrane,cell,plot]){
+  assert.doesNotMatch(render(),/NaN|undefined|Infinity/);
+}
+function el(){
+  return {style:{},dataset:{},setAttribute(k,v){this[k]=String(v)}};
+}
+const children={};
+for (const name of ['.apex','.pulse g','.band','.incoming','.outgoing','.stream circle','text','path']){
+  children[name]=Array.from({length:name==='text'?12:7},el);
+}
+const root={
+  querySelector(key){return children[key]??=el()},
+  querySelectorAll(key){return children[key]},
+};
+children['.exchange']={...el(),querySelectorAll:root.querySelectorAll};
+for(const p of [0,.5,1,.7,0]){
+  moveBands(root,p);
+  measure(root,p*20);
+  exchange(root,p*3,p>.7);
+  assert.equal(children['.minute'].textContent,(p*20).toFixed(2)+' min');
+  assert.equal(children['.incoming'][0].textContent,p>.7?'OH⁻':'H⁺');
+  if(p===1) assert(children['.apex'].every(g=>g.style.opacity===1));
+  if(!p) assert(children['.apex'].every(g=>g.style.opacity===0));
+}
+for(const [i,band] of bands.entries()){
+  measure(root,band[1]);
+  assert.equal(children['.pulse g'][i].transform,'translate(0 0)');
+}
+console.log('Studio assets, gallery views, frame packs, band motion, exchange direction and peak synchronization passed.');
