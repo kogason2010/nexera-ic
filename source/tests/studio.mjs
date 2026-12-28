@@ -4,13 +4,21 @@ import { readFile } from 'node:fs/promises';
 import { bands, signal, moveBands, measure, exchange, plot, column, membrane, cell } from '../../opening/flow.js';
 
 import { galleryView } from '../../opening/sections.js';
+import { bandAt, timeAt, S } from '../../opening/world.js';
+// The flow world: every band reaches the middle of the conductivity cell at its EPA retention time,
+// and the faster bands lead all the way along the path.
+for(const [i,[symbol,time]] of bands.entries()){
+  assert(Math.abs(bandAt(i,time)-S.cellMid)<1e-6,symbol);
+  assert(Math.abs(timeAt(i,bandAt(i,7.3))-7.3)<1e-6,symbol);
+  if(i) assert(bandAt(i,10)<bandAt(i-1,10),symbol);
+}
 const alternate=['IC-9','IC-1','IC-9','column','supp','cell','IC-8','IC-7'];
 for(const [i,time] of [0,...Array.from({length:6},(_,j)=>.1+(j+.5)*.83/6),1].entries()){
   assert.equal(galleryView(time).name,'IC-'+(i+1));
   assert.equal(galleryView(time,true).name,alternate[i]);
 }
 
-const files=['film.js','flow.js','studio.css','sections.js','valve.webp','system.webp',
+const files=['film.js','flow.js','world.js','studio.css','sections.js','valve.webp','system.webp',
   ...Array.from({length:12},(_,i)=>'motion-'+String(i+1).padStart(2,'0')+'.bin'),
   ...['s000','system','compact','s084','tray-small','column','supp','cell','column-small','supp-small','cell-small',
     ...Array.from({length:9},(_,i)=>'IC-'+(i+1))].map(n=>'art/'+n+'.webp')];
@@ -75,4 +83,4 @@ for(const [i,band] of bands.entries()){
   measure(root,band[1]);
   assert.equal(children['.pulse g'][i].transform,'translate(0 0)');
 }
-console.log('Studio assets, gallery views, frame packs, band motion, exchange direction and peak synchronization passed.');
+console.log('Studio assets, flow-world timing, gallery views, frame packs, band motion, exchange direction and peak synchronization passed.');

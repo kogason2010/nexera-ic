@@ -16,14 +16,26 @@
   position:absolute; width:min(52vw,92svh); left:71.5%; top:49.5%; aspect-ratio:10/9;
   transform:translate(-50%,-50%); isolation:isolate
 }
-.ic-story :where(.scene,#optics,#valve,.portrait,.travel) { position:absolute; inset:0; opacity:0 }
-.ic-story .portrait,.ic-story #valve,.ic-story .travel,.plate-photo {
+.ic-story :where(.scene,#optics,.portrait,.travel) { position:absolute; inset:0; opacity:0 }
+.ic-story .scene.intro { opacity:1 }
+.ic-story #optics { opacity:1; transform-origin:50% 50%; will-change:transform,opacity }
+.ic-story .portrait,.ic-story .travel,.plate-photo {
   mask-image:linear-gradient(90deg,transparent,#000 10%,#000 91%,transparent),linear-gradient(0deg,transparent,#000 10%,#000 88%,transparent);
   mask-composite:intersect
 }
 .ic-story .portrait,.ic-story .travel { inset:5.5556% 0; width:100%; height:88.889%; object-fit:contain }
 .ic-story .travel { inset:0; height:100%; margin:auto; max-width:840px }
 .ic-story #valve img,.ic-story #valve svg { position:absolute; width:100%; height:100%; inset:0 }
+/* The flow world: one canvas for the column, suppressor and cell, plus the valve as a DOM tile on the same camera. */
+.ic-story canvas.world { position:absolute; inset:0; width:100%; height:100%; opacity:0 }
+.ic-story #valve.world-tile { position:absolute; left:0; top:0; width:1000px; height:900px; transform-origin:0 0; opacity:0; will-change:transform;
+  mask-image:radial-gradient(ellipse 50% 50% at 50% 50%,#000 62%,transparent 100%) }
+.ic-story:after { content:''; position:absolute; inset:0; pointer-events:none;
+  background:linear-gradient(90deg,#04080ef2 0%,#04080ed0 30%,#04080e00 47%) }
+.ic-story .copy,.ic-story .meter { z-index:2 }
+.ic-story .visual { z-index:1 }
+.ic-story .hud { position:absolute; left:0; right:0; top:0; margin:auto; opacity:0; visibility:hidden; transform-origin:50% 0;
+  background:radial-gradient(ellipse 60% 62% at 50% 50%,#050b13d9 30%,#050b1300 72%) }
 .ic-story .scene { display:flex; align-items:center; justify-content:center; flex-direction:column }
 .ic-story .scene img { max-height:100% }
 .ic-story .decoration,.ic-story .heading,.ic-story .ions,.ic-story .legend,.ic-story .readout,.ic-story .scale,.workflow-cut .key {
@@ -98,8 +110,8 @@
   .ic-story h2 { font-size:min(10vw,6svh); margin:.26em 0 }
   .ic-story .copy p {font-size:clamp(13px,1.89svh,18px); line-height:1.42 }
   .ic-story .meter { width:80%; bottom:8% }
+  .ic-story:after { background:linear-gradient(0deg,#04080ef2 0%,#04080ed8 34%,#04080e00 50%) }
   .ic-story .ions,.ic-story .legend { gap:.86em; margin-top:1em }
-  .ic-story .visual:has(.detect.active) {width:min(96vw,49svh); top:31%}
   .ic-story .cut-cell { width:61% }
   .ic-story .scale { margin-top:0 }
   .ic-story .cut-column { width:100% }
@@ -142,7 +154,6 @@
 }
 @media(max-width:900px) and (orientation:portrait) {
   .ic-story .visual {top:27%}
-  .ic-story .visual:has(.detect.active) {top:30%}
   .ic-story .cut-cell {width:55%}
 }
 .ic-story .cut svg,.workflow-cut .cut svg {overflow:visible}
