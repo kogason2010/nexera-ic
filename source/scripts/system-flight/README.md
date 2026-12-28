@@ -1,9 +1,15 @@
 # System flight
 
-Renders the System section's camera flight from `Nexera-IC-Studio.blend`. The .blend file is in the Blender Collection, not in this repo. Run with Blender 5.3 as a Python module (`pip install bpy`), from this folder:
+The System section draws its camera flight live (`opening/flight.js`). It projects 67 Blender renders back onto the instrument's own geometry and blends the two nearest, so the camera can stop anywhere between them.
 
-    python3 flight.py <path>/Nexera-IC-Studio.blend stills 1100 32 0 1 2 3 4 5 6 7
-    python3 flight.py <path>/Nexera-IC-Studio.blend frames 840 32 $(python3 -c "print(' '.join(f'{i/18:.6f}' for i in range(127)))")
+These scripts make its data from `Nexera-IC-Studio.blend`, which is in the Blender Collection and not in this repo. Run them with Blender 5.3 as a Python module (`pip install bpy numpy pillow`), from this folder:
+
+    python3 flight.py <path>/Nexera-IC-Studio.blend keys 1100 32 $(seq 0 23) $(seq 24 2 60) $(seq 61 84)   # the renders, about 75 s each on two CPU cores
+    python3 export_geo.py <path>/Nexera-IC-Studio.blend                         # triangles, and the camera path (rig.json)
+    gcc -O3 -ffast-math -shared -fPIC vis.c -o vis.so -lm && python3 cull.py    # keep only the triangles the flight ever sees
+    python3 pack_mesh.py <repo root>/opening/flight-mesh.bin
     python3 pack.py <repo root>
 
-Then copy `opening/tour-*.bin` and `opening/art/tour-*.webp` to `source/public/opening/`. Each 840 px frame takes about 45 s on two CPU cores.
+Then copy `opening/flight-*.bin` and `opening/art/tour-*.webp` to `source/public/opening/`.
+
+The path and the moving parts are written twice: in `flight.py` for Blender and in `opening/flight.js` for the page. Change both together. `python3 rig.py` compares the same maths (a Python copy, used by `cull.py`) with Blender's own matrices. The cameras in `flight.js` are the list that `pack_mesh.py` prints.

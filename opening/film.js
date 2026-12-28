@@ -1,5 +1,5 @@
 import { ramp, clamp, swatches, measure, plot, url } from './flow.js';
-import { enhanceSections } from './sections.js?v=4';
+import { enhanceSections, spring } from './sections.js?v=5';
 import { createWorld, VALVE, COLUMN, SUPP, CELL, MOMENTS, S, timeAt } from './world.js';
 
 const asset = name => new URL(name, import.meta.url).href;
@@ -35,7 +35,7 @@ const markup = () => `
             sizes="min(52vw,92svh)" srcset="${url('system')} 2000w, ${url('s000')} 3840w"
             src="${url('system')}" fetchpriority="high">
         </picture>
-        <img class="travel" id="travel" alt="">
+        <canvas class="travel" id="travel" width="840" height="756" aria-hidden="true"></canvas>
         <img class="portrait" id="tray" srcset="${url('tray-small')} 1050w, ${url('s084')} 1800w"
           sizes="(max-width:900px) 90vw, 52vw" src="${url('s084')}" alt="Open SI-150 sample tray">
       </div>
@@ -186,6 +186,30 @@ const captions = [
 // When each block of copy takes over: tray, load, inject, separation, suppression, detection, results.
 const CUES = [.065,.091,.1296,.18,.42,.58,.86,1.2];
 
+// Plays the travelling shot on a canvas. Frames around the current one are decoded ahead of time, off
+// the main thread, and positions between two frames show both, so slow scrolling has no visible steps.
+function projector(canvas, frames) {
+  const ctx = canvas.getContext('2d'), ready = new Map(), pending = new Set();
+  let drawn = -1;
+  const decode = async n => {
+    if (ready.has(n) || pending.has(n) || !frames[n]) return;
+    pending.add(n);
+    try { ready.set(n, await createImageBitmap(frames[n])); drawn = -1; } catch { /* keep the last frame */ }
+    pending.delete(n);
+  };
+  return at => {
+    const a = Math.floor(at), b = Math.min(84, a + 1);
+    for (const d of [0,1,2,-1,3,-2,4,5,-3,6,7,8]) if (pending.size < 6 && a + d >= 0 && a + d <= 84) decode(a + d);
+    if (ready.size > 24) for (const n of ready.keys()) if (Math.abs(n - a) > 10) { ready.get(n).close(); ready.delete(n); }
+    if (at === drawn) return;
+    const A = ready.get(a) || ready.get(b), B = ready.get(b);
+    if (!A) return;
+    ctx.globalAlpha = 1; ctx.drawImage(A, 0, 0, canvas.width, canvas.height);
+    if (B && B !== A) { ctx.globalAlpha = at - a; ctx.drawImage(B, 0, 0, canvas.width, canvas.height); }
+    drawn = at;
+  };
+}
+
 function director(layer, frames, world) {
   const copies = [...layer.querySelectorAll('.copy')];
   const bars = [...layer.querySelectorAll('.meter i')];
@@ -196,7 +220,8 @@ function director(layer, frames, world) {
   const canvas = layer.querySelector('canvas.world');
   const hud = layer.querySelector('.hud');
   const $ = id => layer.querySelector('#' + id);
-  let last = -1, lastCaption = -1;
+  let lastCaption = -1;
+  const reel = projector($('travel'), frames);
 
   return (p, time) => {
     const still = staticMode();
@@ -223,8 +248,7 @@ function director(layer, frames, world) {
     const inFlight = frames[84] && !still;
     const travel = inFlight ? ramp(2.5,3.05,t)*(1-ramp(5.8,6.4,t)) : 0;
     const tray = inFlight ? ramp(5.8,6.4,t) : ramp(4,4.8,t);
-    const f = Math.round(84*ramp(2.5,6.4,t));
-    if (travel && f !== last) { $('travel').src = frames[f]; last = f; }
+    if (inFlight && t > 1.2 && t < 7.5) reel(84*ramp(2.5,6.4,t));
     $('travel').style.opacity = travel;
     $('product').style.opacity = (1-tray)*(1-travel);
     $('tray').style.opacity = tray;
@@ -281,7 +305,7 @@ async function loadGroup(group, frames, signal) {
     if (data.getUint32(start) !== 0x52494646 || data.getUint32(start+8) !== 0x57454250) throw Error('Invalid WebP');
     const end = start + data.getUint32(start+4,true) + 8;
     if (end > data.byteLength || end <= start + 12) throw Error('Incomplete WebP');
-    frames[1+group*7+j] = URL.createObjectURL(new Blob([raw.slice(start,end)], {type:'image/webp'}));
+    frames[1+group*7+j] = new Blob([raw.slice(start,end)], {type:'image/webp'});
     start = end;
   }
 }
@@ -294,13 +318,12 @@ async function mount(sticky) {
   const layer = document.createElement('div');
   layer.className='ic-story';
   layer.innerHTML=markup();
-  const frames=[asset('system.webp')];
+  const frames=[];
   const hero=sticky.parentElement;
   let raf=0;
   const stop = () => {
     cancelAnimationFrame(raf);
     controller.abort();
-    frames.slice(1).forEach(f=>URL.revokeObjectURL(f));
     sticky.classList.remove('studio-ready');
     layer.remove();
   };
@@ -319,17 +342,17 @@ async function mount(sticky) {
       const rect=hero.getBoundingClientRect();
       return clamp(-rect.top/Math.max(1,rect.height-innerHeight));
     };
-    let shown = target(), then = performance.now(), clockTime = 0;
+    let shown = target(), speed = 0, then = performance.now(), clockTime = 0;
     const visible = () => { const r = hero.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; };
     const frame = now => {
       raf = 0;
       if(!sticky.isConnected) return stop();
-      const dt = Math.min(.05, (now - then) / 1000);
+      const dt = Math.min(.25, Math.max(0, (now - then) / 1000));
       then = now;
       const goal = target();
-      if (staticMode()) shown = goal;
-      else shown += (goal - shown) * (1 - Math.exp(-dt / .12));
-      if (Math.abs(goal - shown) < 1e-5) shown = goal;
+      if (staticMode()) { shown = goal; speed = 0; }
+      else [shown, speed] = spring(shown, speed, goal, dt);
+      if (Math.abs(goal - shown) < 1e-5 && Math.abs(speed) < 1e-4) { shown = goal; speed = 0; }
       clockTime += dt;
       render(shown, clockTime);
       // Keep animating while the hero is on screen: the eluent never stops flowing.
@@ -349,12 +372,11 @@ async function mount(sticky) {
     let cursor=0;
     async function read() { while(cursor<12 && !signal.aborted) await loadGroup(cursor++,buffer,signal); }
     try {
-      await Promise.all([read(),read(),read()]);
-      frames.push(...buffer.slice(1));
+      const first=async()=>{ buffer[0]=await (await fetch(asset('system.webp'),{signal})).blob(); };
+      await Promise.all([first(),read(),read(),read()]);
+      frames.push(...buffer);
       wake();
-    } catch {
-      buffer.forEach(f=>URL.revokeObjectURL(f));
-    }
+    } catch { /* the opening fades between the two stills instead */ }
   } catch(err) {
     stop();
     console.warn('Using the built-in IC scene',err);
