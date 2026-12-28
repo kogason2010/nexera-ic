@@ -182,6 +182,7 @@ async function mount(sticky) {
     .has-film .ic-opening {z-index:2}
     .has-film .hero__intro, .has-film .hero__scroll {z-index:3}
     .has-film .hero__intro {pointer-events:none}
+    .has-film.show-film .hero__labels {display:none}
     .has-film.show-film .hero__captions, .has-film.show-film .hero__rail {visibility:hidden}
   `;
   function cleanup() {
