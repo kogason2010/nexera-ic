@@ -12,12 +12,14 @@ def slerp(a,b,u):
 def qm(q):
     w,x,y,z=q
     return np.array([[1-2*(y*y+z*z),2*(x*y-w*z),2*(x*z+w*y)],[2*(x*y+w*z),1-2*(x*x+z*z),2*(y*z-w*x)],[2*(x*z-w*y),2*(y*z+w*x),1-2*(x*x+y*y)]])
-def camera(g):
+def camera(g,yaw=0,pitch=0):
     k=min(6,int(g));u=ease(g-k);A,B=R['poses'][k],R['poses'][k+1]
     t0,t1=np.array(A['t']),np.array(B['t']);t=t0+(t1-t0)*u;q=slerp(A['q'],B['q'],u)
     d=math.exp(math.log(A['d'])*(1-u)+math.log(B['d'])*u)
     d*=1+min(.7,1.1*np.linalg.norm(t1-t0)/(A['d']+B['d']))*math.sin(math.pi*u)
-    m=qm(q);M=np.eye(4);M[:3,:3]=m;M[:3,3]=t+m[:,2]*d
+    m=qm(q)
+    c,s=math.cos(yaw),math.sin(yaw);m=np.array([[c,-s,0],[s,c,0],[0,0,1]])@m
+    c,s=math.cos(pitch),math.sin(pitch);m=m@np.array([[1,0,0],[0,c,-s],[0,s,c]]);M=np.eye(4);M[:3,:3]=m;M[:3,3]=t+m[:,2]*d
     return M,A['lens']+(B['lens']-A['lens'])*u
 def T(x,y=0):M=np.eye(4);M[0,3]=x;M[1,3]=y;return M
 def turn(x,y,a):

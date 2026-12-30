@@ -1,14 +1,17 @@
 import numpy as np,ctypes,struct,gzip,time
 from rig import *
 V=np.fromfile('geo_v.f4','f4').reshape(-1,3);TR=np.fromfile('geo_t.i4','i4').reshape(-1,3);P=np.fromfile('geo_p.i4','i4')
-L=ctypes.CDLL('./vis.so');W,H=1500,1200
+L=ctypes.CDLL('./vis.so');W,H=2000,1230
 seen=np.zeros(len(TR),'u1');Z=np.empty(W*H,'f4');I=np.empty(W*H,'i4');p=lambda a:a.ctypes.data_as(ctypes.c_void_p)
-def mv(g):
-    M,l=camera(g);VP=proj(l)@np.linalg.inv(M);return np.array([(VP@m) for m in parts(g)],'f4').copy()
+def mv(g,yaw=0,pitch=0):
+    # The full-screen field with a margin, and the camera leaning as far as the pointer can push it.
+    M,l=camera(g,yaw,pitch);F=np.diag([1/2.15,1/1.75,1,1.]);F[0,3]=.45/2.15;VP=F@proj(l)@np.linalg.inv(M);return np.array([(VP@m) for m in parts(g)],'f4').copy()
 if __name__=='__main__':
     t=time.time();N=84*4
     for i in range(N+1):
-        g=key(i/4);m=mv(g);L.view(p(V),p(TR),p(P),len(TR),p(m),W,H,int(g<5.04),p(seen),p(Z),p(I))
+        g=key(i/4)
+        for a,b in ((0,0),(.032,.02),(-.032,-.02),(.032,-.02),(-.032,.02)):
+            m=mv(g,a,b);L.view(p(V),p(TR),p(P),len(TR),p(m),W,H,int(g<5.04),p(seen),p(Z),p(I))
     print('views',N+1,round(time.time()-t),'s visible',seen.sum(),'of',len(seen))
     # weld by position within a part, quantise
     out=[];K=seen.astype(bool)

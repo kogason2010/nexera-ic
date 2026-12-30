@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { bands, signal, moveBands, measure, exchange, plot, column, membrane, cell } from '../../opening/flow.js';
 
 import { galleryView, tourAt, spring } from '../../opening/sections.js';
-import { KEYS, RENDERS, keyAt, pathAt, parts, matrices } from '../../opening/flight.js';
+import { KEYS, RENDERS, FIELD, keyAt, pathAt, parts, matrices, flowPath, bandAlong } from '../../opening/flight.js';
 // The System flight: stills hold in the middle of each module window (where the module buttons
 // scroll to), the position only ever moves forward, and the frame count matches the packs.
 for(let i=0;i<6;i++) assert.equal(tourAt(.1+(i+.5)/6*.83),i+1);
@@ -22,6 +22,13 @@ for(let n=0;n<KEYS;n++) assert(Math.abs(pathAt(keyAt(n))-n)<1e-6);
   for(const g of [0,1,7]) near(put(parts(g)[2],24,3),[24,3]);
 }
 assert.equal(matrices(4)[4],null); assert(matrices(6)[4]);
+{ // the flow: one continuous distance along the tubing, and faster ions stay ahead of slower ones
+  const path=flowPath(); let last=-1;
+  for(const q of path.points){ assert(q.s>=last); last=q.s; }
+  for(let t=0;t<25;t+=.1) for(let i=1;i<bands.length;i++) assert(bandAlong(path,t,bands[i][1])<=bandAlong(path,t,bands[i-1][1])+1e-9);
+  assert(bandAlong(path,25,bands.at(-1)[1])>path.cell);
+}
+assert(FIELD.span>=1.95 && FIELD.v>=1.5);
 import { bandAt, timeAt, S } from '../../opening/world.js';
 // The flow world: every band reaches the middle of the conductivity cell at its EPA retention time,
 // and the faster bands lead all the way along the path.
@@ -62,7 +69,7 @@ for(const file of files){
       count++;
     }
     assert.equal(start,primary.length);
-    assert.equal(count,file==='flight-12.bin'?1:file.startsWith('flight-')?6:file.endsWith('.bin')?7:1);
+    assert.equal(count,file==='flight-12.bin'?2:file.startsWith('flight-')?12:file.endsWith('.bin')?7:1);
   }
 }
 
