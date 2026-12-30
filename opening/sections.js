@@ -1,5 +1,5 @@
-import {clamp, ramp, url, membrane, exchange} from './flow.js';
-import {createFlight} from './flight.js?v=5';
+import {bands, clamp, ramp, url, membrane, exchange} from './flow.js';
+import {createFlight} from './flight.js?v=6';
 
 // Retain React's module navigation, text, metrics, eluent slider and guided tour.
 // Only the imagery changes. Each enhancement falls back independently.
@@ -17,8 +17,18 @@ const descriptions={column:'Guard and analytical column, magnified',supp:'Anion 
 
 /* One continuous camera flight through the eight System views (Nexera-IC-Studio.blend), drawn
    live by flight.js. Station k is view k+1. Between stations the camera glides, the drawer slides,
-   the doors swing and the IC-150D docks. Without WebGL 2 the section shows the eight stills. */
+   the doors swing and the IC-150D docks. The scene fills the screen behind the text. Without WebGL 2
+   the section shows the eight stills in a frame instead. */
 export const STATIONS=8;
+// Labels pinned to the model at each stop: [text, point in mm, part it moves with, label offset in frame widths]
+const PINS={
+  1:[['1.5 mL vials',[-262,45,163],1,[.17,-.24]]],
+  2:[['Pump heads',[-12,22,248],0,[.13,-.13]],['Purge valve',[-50,14,180],0,[-.24,.02]],['Degasser',[-85,17,92],0,[-.2,.05]]],
+  3:[['Eluent pre-heater',[47,31,335],0,[-.27,-.07]],['Analytical column',[79,24,262],0,[.15,-.07]],['Guard column',[79,24,126],0,[.15,.07]]],
+  4:[['Suppressor',[-60,11,336],0,[.17,.1]]],
+  5:[['Conductivity cell',[105,22,140],0,[.13,-.12]],['Guard column',[67,24,126],0,[-.25,.04]]],
+  6:[['Anions · IC-150',[-20,0,484],0,[-.1,-.06]],['Cations · IC-150D',[246,0,484],4,[.1,-.06]]],
+};
 const bounds=[0,.1,...Array.from({length:7},(_,i)=>Math.min(1,.1+(i+1)*.83/6))];
 bounds[8]=1;
 const share=.34;                       // fraction of each window spent moving at either end
@@ -45,36 +55,70 @@ function gallery(sticky,signal) {
   stage.className='ic-gallery';
   stage.innerHTML=`<div class="tour">
       <img class="plate-photo still" alt="">
-      <canvas class="plate-photo frame" aria-hidden="true"></canvas>
       <img class="plate-photo alt" alt="">
     </div>
     <div class="plate-tools"><span>Blender illustration</span>
     <button type="button" aria-pressed="false">Inside</button></div>`;
-  const [stillImg,altImg]=stage.querySelectorAll('.tour img'), canvas=stage.querySelector('canvas');
-  const tools=stage.querySelector('.plate-tools'), button=tools.querySelector('button'), note=tools.firstElementChild;
+  const world=document.createElement('div');
+  world.className='ic-world';
+  world.setAttribute('aria-hidden','true');
+  world.innerHTML='<canvas></canvas><div class="pins"></div>';
+  const [stillImg,altImg]=stage.querySelectorAll('.tour img'), canvas=world.querySelector('canvas'), pinLayer=world.querySelector('.pins');
+  const tour=stage.querySelector('.tour'), tools=stage.querySelector('.plate-tools'), button=tools.querySelector('button'), note=tools.firstElementChild;
   const section=sticky.parentElement;
-  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)'), pointer=matchMedia('(hover: hover) and (pointer: fine)');
   const still=()=>reduced.matches || navigator.connection?.saveData;
   const stills=[];
-  let station=-1, alt=false, ticket=0, shown=-1, speed=0, goal=0, raf=0, then=0, ready=false, flight=null, flying=false, since=0;
+  let station=-1, alt=false, ticket=0, shown=-1, speed=0, goal=0, raf=0, then=0, ready=false, flight=null, flying=false, inView=false;
+  let box={x:.5,y:.5,w:1,h:1}, wide=1, tall=1, clock=0, quality=1, slow=0, counted=0;
+  let lean=[0,0,0,0], leanTo=[0,0];                    // yaw, pitch and their speeds
 
   // The eight stills decode up front; the flight loads when the section is near.
   const decodeStill=k=>stills[k]??=(async()=>{const img=new Image();img.src=tourStill(k);await img.decode();return img.src})();
   Promise.all(Array.from({length:STATIONS},(_,k)=>decodeStill(k))).then(()=>{
     if(signal.aborted)return;
     ready=true;
+    sticky.prepend(world);
     sticky.append(stage);
     sticky.classList.add('has-plates');
     sync();
-  }).catch(()=>{sticky.classList.remove('has-plates');stage.remove()});
+  }).catch(()=>{sticky.classList.remove('has-plates');stage.remove();world.remove()});
+
+  const pins=Object.entries(PINS).flatMap(([k,list])=>list.map(([text,point,part,off])=>{
+    const el=document.createElement('div');
+    el.className='pin';
+    el.innerHTML=`<i></i><svg><line/></svg><span></span>`;
+    el.lastElementChild.textContent=text;
+    pinLayer.append(el);
+    return {k:+k,point,part,off,el,dot:el.querySelector('i'),line:el.querySelector('line'),tag:el.lastElementChild};
+  }));
+  function placePins(g) {
+    const size=box.w*wide, top=document.querySelector('.nav, header')?.getBoundingClientRect().bottom||0;
+    for(const pin of pins){
+      const o=alt?0:1-ramp(.1,.3,Math.abs(g-pin.k));
+      pin.el.style.opacity=o;
+      if(!o){ pin.el.style.visibility='hidden'; continue }
+      const at=flight.project(pin.point,pin.part);
+      if(!at){ pin.el.style.visibility='hidden'; continue }
+      const x=at[0]*wide, y=at[1]*tall, grow=.6+.4*o, dx=pin.off[0]*size*grow, dy=pin.off[1]*size*grow, w=pin.tag.offsetWidth/2;
+      const tx=Math.max(w+8,Math.min(wide-w-8,x+dx)), ty=Math.max(top+24,y+dy);
+      pin.el.style.visibility='visible';
+      pin.dot.style.transform=`translate(${x}px,${y}px)`;
+      pin.tag.style.transform=`translate(${tx}px,${ty}px) translate(-50%,-50%)`;
+      pin.line.setAttribute('x1',x); pin.line.setAttribute('y1',y);
+      pin.line.setAttribute('x2',tx-Math.sign(dx)*Math.min(w,Math.abs(tx-x))); pin.line.setAttribute('y2',ty);
+    }
+  }
 
   function showAlt() {
     const n=++ticket;
     const at=station===0?.05:station===7?.97:.1+(station-.5)*.83/6;
     const {name,label}=galleryView(at,true);
+    const plain=flying&&station>=2&&station<=6?'Illustrative view · schematic flow':'Illustrative view';
     button.setAttribute('aria-pressed',String(alt));
     button.textContent=alt?label:galleryView(at).label;
-    if(!alt){ altImg.classList.remove('on'); note.textContent='Illustrative view'; return; }
+    sticky.classList.toggle('shows-alt',alt);
+    if(!alt){ altImg.classList.remove('on'); note.textContent=plain; return; }
     const img=new Image();
     img.src=url(name);
     img.decode().then(()=>{
@@ -86,26 +130,38 @@ function gallery(sticky,signal) {
       note.textContent=descriptions[name]?'Schematic':'Illustrative view';
     }).catch(()=>{});
   }
-  button.onclick=()=>{ alt=!alt; showAlt() };
+  button.onclick=()=>{ alt=!alt; showAlt(); wake() };
 
   function render(g) {
-    const k=Math.round(g), off=Math.abs(g-k);
+    const k=Math.round(g);
     if(k!==station){
       station=k; alt=false; showAlt();
       stillImg.src=tourStill(k);
       stillImg.alt=titles[k];
     }
-    const live=flying && !still() && !!flight.draw(g);
-    canvas.style.opacity=live?1:0;
-    // Once the canvas has faded in, the still leaves, or it would show through the soft edges.
-    if(!live){ since=0; stillImg.style.opacity=1 }
-    else if(!since){ since=performance.now(); setTimeout(()=>{if(since&&!signal.aborted)stillImg.style.opacity=0},300) }
+    const drawn=flying && !still() && flight.draw(g,{frame:box,yaw:lean[0],pitch:lean[1],time:clock}), live=!!drawn;
+    sticky.classList.toggle('is-live',live);
+    if(live && drawn!=='wait') placePins(g);
+    return live;
   }
   function size() {
-    // The canvas keeps the 5 : 4 shape of the renders; CSS fits it the way it fits the stills.
-    const box=canvas.parentElement.getBoundingClientRect(), scale=Math.min(2,devicePixelRatio||1);
-    const w=Math.round(Math.min(box.width,box.height*1.25,1100)*scale);
-    if(w>0 && canvas.width!==w){ canvas.width=w; canvas.height=Math.round(w*.8) }
+    // The canvas fills the section. The 5 : 4 frame sits where the stills would be, a little larger.
+    const all=sticky.getBoundingClientRect(), r=tour.getBoundingClientRect();
+    if(!all.width||!r.width)return;
+    wide=all.width; tall=all.height;
+    const w=Math.min(r.width,r.height*1.25)*1.06;
+    box={x:(r.left-all.left+r.width/2)/wide, y:(r.top-all.top+r.height/2)/tall, w:w/wide, h:w*.8/tall};
+    const scale=Math.min(2,devicePixelRatio||1,Math.sqrt(3.2e6/(wide*tall)))*quality;
+    const cw=Math.round(wide*scale), ch=Math.round(tall*scale);
+    if(canvas.width!==cw||canvas.height!==ch){ canvas.width=cw; canvas.height=ch }
+  }
+  /* If the device cannot keep up, draw fewer pixels rather than fewer frames. */
+  function pace(dt) {
+    if(stage.dataset.quality==='fixed'||dt>.2)return;
+    slow+=dt; counted++;
+    if(counted<40)return;
+    if(slow/counted>.024 && quality>.5){ quality=Math.max(.5,quality*.82); size() }
+    slow=counted=0;
   }
   function frame(now) {
     raf=0;
@@ -113,27 +169,39 @@ function gallery(sticky,signal) {
     if(still() || shown<0){ shown=goal; speed=0 }
     else [shown,speed]=spring(shown,speed,goal,dt);
     if(Math.abs(goal-shown)<2e-5 && Math.abs(speed)<1e-3){ shown=goal; speed=0 }
-    render(shown);
-    if(shown!==goal) raf=requestAnimationFrame(frame);
+    [lean[0],lean[2]]=spring(lean[0],lean[2],leanTo[0],dt,.5);
+    [lean[1],lean[3]]=spring(lean[1],lean[3],leanTo[1],dt,.5);
+    clock+=dt;
+    const live=render(shown);
+    if(live) pace(dt);
+    // The eluent keeps flowing while the section is on screen.
+    if(shown!==goal || live&&inView) raf=requestAnimationFrame(frame);
   }
-  function wake(){ if(ready && !raf){ then=performance.now(); raf=requestAnimationFrame(frame); } }
+  function wake(){ if(ready && !raf){ then=performance.now(); slow=counted=0; raf=requestAnimationFrame(frame); } }
   function takeOff() {
-    try { flight=createFlight(canvas,signal,()=>{if(flying)wake()}) }
+    try { flight=createFlight(canvas,signal,bands,()=>{if(flying)wake()}) }
     catch(err) { flight={}; console.warn('Keeping System stills',err); return }
     size();
-    flight.load().then(()=>{flying=true;wake()}).catch(err=>{if(!signal.aborted)console.warn('Keeping System stills',err)});
+    flight.load().then(()=>flight.prepare(goal)).then(()=>{flying=true;size();showAlt();wake()})
+      .catch(err=>{if(!signal.aborted)console.warn('Keeping System stills',err)});
   }
   addEventListener('resize',()=>{size();wake()},{signal});
+  sticky.addEventListener('pointermove',e=>{
+    if(!pointer.matches||still())return;
+    leanTo=[(.5-e.clientX/innerWidth)*.055,(.5-e.clientY/innerHeight)*.03];
+  },{passive:true,signal});
   const sync=()=>{
-    const box=section.getBoundingClientRect();
-    if(ready && !flight && !still() && box.top<innerHeight*2.5 && box.bottom>-innerHeight) takeOff();
-    if(box.top>innerHeight*1.8 || box.bottom<-innerHeight)return;
-    goal=tourAt(-box.top/Math.max(1,box.height-innerHeight));
+    const r=section.getBoundingClientRect();
+    inView=r.top<innerHeight && r.bottom>0;
+    if(ready && !flight && !still() && r.top<innerHeight*2.5 && r.bottom>-innerHeight) takeOff();
+    if(r.top>innerHeight*1.8 || r.bottom<-innerHeight)return;
+    goal=tourAt(-r.top/Math.max(1,r.height-innerHeight));
     wake();
   };
+  reduced.addEventListener('change',()=>{size();wake()},{signal});
   signal.addEventListener('abort',()=>{
     cancelAnimationFrame(raf);
-    sticky.classList.remove('has-plates');stage.remove();
+    sticky.classList.remove('has-plates','is-live','shows-alt');stage.remove();world.remove();
   });
   return sync;
 }

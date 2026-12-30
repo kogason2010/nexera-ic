@@ -5,10 +5,13 @@ The System section draws its camera flight live (`opening/flight.js`). It projec
 These scripts make its data from `Nexera-IC-Studio.blend`, which is in the Blender Collection and not in this repo. Run them with Blender 5.3 as a Python module (`pip install bpy numpy pillow`), from this folder:
 
     python3 flight.py <path>/Nexera-IC-Studio.blend keys 1100 32 $(seq 0 23) $(seq 24 2 60) $(seq 61 84)   # the renders, about 75 s each on two CPU cores
+    FIELD=wide python3 flight.py <path>/Nexera-IC-Studio.blend wide 1170 32 $(seq 0 23) $(seq 24 2 60) $(seq 61 84)   # the same views, wider
     python3 export_geo.py <path>/Nexera-IC-Studio.blend                         # triangles, and the camera path (rig.json)
     gcc -O3 -ffast-math -shared -fPIC vis.c -o vis.so -lm && python3 cull.py    # keep only the triangles the flight ever sees
     python3 pack_mesh.py <repo root>/opening/flight-mesh.bin
     python3 pack.py <repo root>
+
+`python3 tubes.py <path>/Nexera-IC-Studio.blend` writes the centre lines of the tubing (`tubes.json`). `LEGS` in `opening/flight.js` is the flow path made from them, simplified and put in order.
 
 Then copy `opening/flight-*.bin` and `opening/art/tour-*.webp` to `source/public/opening/`.
 

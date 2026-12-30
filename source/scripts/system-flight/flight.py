@@ -83,12 +83,21 @@ def hardware(g):
     swing('IC-150D   |   left access panel', LEFT, -1, SQUARE*b)
     swing('IC-150D   |   oven door', RIGHT, 1, WIDE*b)
 
-sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = width, width*4//5, 100
+# FIELD=wide renders the surroundings for the full-screen view: the same camera, with a frame that
+# reaches 2.4 half-widths left, 1.5 right and 1.5 half-heights up and down of the normal 5:4 frame.
+WIDE_FIELD = os.environ.get('FIELD') == 'wide'
+L, R, V = 2.4, 1.5, 1.5
+span = (L + R)/2
+height = round(width*4*V/(5*span)) if WIDE_FIELD else width*4//5
+sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = width, height, 100
 sc.cycles.samples = samples
 sc.render.image_settings.file_format = 'PNG'
 for name, g in zip(NAMES, G):
     path = f'{out}/{name}.png'
     if os.path.exists(path): continue
     camera_at(g); hardware(g)
+    if WIDE_FIELD:
+        flight.data.lens /= span
+        flight.data.shift_x = (R - L)/2/(2*span)
     sc.render.filepath = path
     bpy.ops.render.render(write_still=True)

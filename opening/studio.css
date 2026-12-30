@@ -69,18 +69,36 @@
 .ic-story #optics picture {display:contents}
 .ic-story .visual .portrait { max-width:none }
 .instrument__sticky.has-plates .instrument-canvas,.instrument__sticky.has-plates .instrument__callouts,.instrument__sticky.has-plates .instrument__note {display:none!important}
-.ic-gallery { position:absolute; inset:calc(var(--nav-h) + 3vh) 5.6vw max(14vh,98px) 42%; display:flex; align-items:center; justify-content:center; z-index:1; pointer-events:none }
+.ic-gallery { position:absolute; inset:calc(var(--nav-h) + 3vh) 5.6vw max(16vh,128px) 42%; display:flex; align-items:center; justify-content:center; z-index:1; pointer-events:none }
 .ic-gallery .tour { position:relative; width:100%; height:calc(100% - 45px); margin-bottom:45px }
 .ic-gallery .plate-photo { position:absolute; inset:0; width:100%; height:100%; object-fit:contain }
-.ic-gallery .plate-photo.frame { opacity:0; transition:opacity .25s ease }
+.ic-gallery .still { transition:opacity .5s ease }
+.is-live .ic-gallery .still { opacity:0 }
 .ic-gallery .plate-photo.alt { opacity:0; transform:scale(.985); transition:opacity .45s ease,transform .6s cubic-bezier(.2,.7,.2,1) }
 .ic-gallery .plate-photo.alt.on { opacity:1; transform:none }
-.ic-gallery .tour:has(.alt.on) .still,.ic-gallery .tour:has(.alt.on) .frame { opacity:0!important; transition:opacity .45s ease }
+.ic-gallery .tour:has(.alt.on) .still { opacity:0!important }
+/* The live flight fills the section. Text sits on the shaded left and lower edges. */
+.ic-world { position:absolute; inset:0; opacity:0; transition:opacity .6s ease; pointer-events:none }
+.ic-world canvas { position:absolute; inset:0; width:100%; height:100% }
+.is-live .ic-world { opacity:1 }
+.is-live.shows-alt .ic-world { opacity:.1 }
+.ic-world:after { content:''; position:absolute; inset:0; background:
+  linear-gradient(90deg,#05080df5 0%,#05080de6 24%,#05080db0 37%,#05080d00 54%),
+  linear-gradient(0deg,#05080df7 0%,#05080dd9 11%,#05080d00 27%),
+  linear-gradient(180deg,#05080de0 0%,#05080d00 17%) }
+.is-live .instrument__shade { opacity:0 }
+.is-live .plate-tools span { background:#050a12b3; border-radius:30px; padding:.45em .9em; color:#d3e6f2 }
+.ic-world .pins { position:absolute; inset:0; z-index:1 }
+.pin { position:absolute; inset:0; visibility:hidden }
+.pin i { position:absolute; left:-4px; top:-4px; width:8px; height:8px; border-radius:50%; background:#dffaff; box-shadow:0 0 0 4px #5fdcff40,0 0 14px #5fdcff }
+.pin svg { position:absolute; inset:0; width:100%; height:100% }
+.pin line { stroke:#a9e9ff; stroke-opacity:.75; stroke-width:1 }
+.pin span { position:absolute; left:0; top:0; white-space:nowrap; font:500 12.5px/1 'IBM Plex Mono',monospace; color:#eafaff; background:#071220d9; border:1px solid #8fdcff4d; border-radius:20px; padding:.6em .95em }
 .ic-gallery .plate-tools { display:flex; align-items:center; gap:.85em; position:absolute; bottom:0; margin:auto; font:12px 'IBM Plex Mono',monospace; color:#afc9dc; text-shadow:0 1px 3px black }
 .ic-gallery button { pointer-events:auto; border:1px solid #9edaff65; color:#bcf4ff; background:#061424e6; font:inherit; border-radius:40px; padding:.62em 1.2em; cursor:pointer }
 .ic-gallery button:hover,.ic-gallery button:focus-visible { border-color:#9eefff; color:white }
 .ic-gallery button[hidden] { display:none }
-.has-plates .instrument__overlay { z-index:2 }
+.has-plates .instrument__overlay { z-index:2; padding-bottom:max(4vh,62px) }          /* clear of the disclaimer */
 .has-plates .instrument__head,.has-plates .instrument__detail { width:39%; max-width:550px }
 .has-plates .instrument__head .h-md { font-size:clamp(26px,min(3vw,5vh),58px); letter-spacing:-.042em }
 .has-plates .instrument__card { max-width:100% }
@@ -119,7 +137,10 @@
   .ic-story .scale { margin-top:0 }
   .ic-story .cut-column { width:100% }
   .ic-story .trace { width:94% }
-  .ic-gallery {inset:23% 5% 42%}
+  .ic-gallery {inset:21% 5% 48%}
+  .ic-world:after {background:linear-gradient(180deg,#05080df2 0%,#05080dcc 17%,#05080d00 26%),linear-gradient(0deg,#05080df7 0%,#05080de0 32%,#05080d00 50%)}
+  .pin span {font-size:9.5px;padding:.5em .75em}
+  .pin i {width:6px;height:6px;left:-3px;top:-3px;box-shadow:0 0 0 3px #5fdcff40}
   .ic-gallery .plate-tools {bottom:-.85em;font-size:10px}
   .ic-gallery .tour {height:calc(100% - 24px);margin-bottom:24px}
   .has-plates .instrument__head,.has-plates .instrument__detail {width:100%; max-width:none}
