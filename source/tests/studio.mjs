@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { bands, signal, moveBands, measure, exchange, plot, column, membrane, cell } from '../../opening/flow.js';
 
 import { galleryView, tourAt, spring } from '../../opening/sections.js';
+import { storyAt, reading } from '../../opening/suppress.js';
 import { KEYS, RENDERS, FIELD, keyAt, pathAt, parts, matrices, flowPath, bandAlong } from '../../opening/flight.js';
 // The System flight: stills hold in the middle of each module window (where the module buttons
 // scroll to), the position only ever moves forward, and the frame count matches the packs.
@@ -29,6 +30,15 @@ assert.equal(matrices(4)[4],null); assert(matrices(6)[4]);
   assert(bandAlong(path,25,bands.at(-1)[1])>path.cell);
 }
 assert(FIELD.span>=1.95 && FIELD.v>=1.5);
+{ // Suppression: scrolling only ever lowers the background of a run, and raises its peaks
+  let last={cation:0,done:0};
+  for(let p=0;p<=1;p+=.005){ const s=storyAt(p); if((s.cation>.5)===(last.cation>.5)) assert(s.done>=last.done-1e-9); last=s; }
+  assert.equal(storyAt(.1).done,0); assert.equal(storyAt(.7).done,1); assert(storyAt(.79).done<.05); assert.equal(storyAt(1).done,1);
+  for(const run of ['anion','cation']){
+    assert(reading(run,9.2,1)<reading(run,9.2,0)/5);
+    const t=run==='anion'?7.72:3.43; assert(reading(run,t,1)-reading(run,10.9,1) > 2*(reading(run,t,0)-reading(run,10.9,0)));
+  }
+}
 import { bandAt, timeAt, S } from '../../opening/world.js';
 // The flow world: every band reaches the middle of the conductivity cell at its EPA retention time,
 // and the faster bands lead all the way along the path.
@@ -43,9 +53,9 @@ for(const [i,time] of [0,...Array.from({length:6},(_,j)=>.1+(j+.5)*.83/6),1].ent
   assert.equal(galleryView(time,true).name,alternate[i]);
 }
 
-const files=['film.js','flow.js','world.js','flight.js','flight-mesh.bin',
+const files=['film.js','flow.js','world.js','flight.js','flight-mesh.bin','suppress.js','opening-mesh.bin',
   ...Array.from({length:12},(_,i)=>'flight-'+String(i+1).padStart(2,'0')+'.bin'),'studio.css','sections.js','valve.webp','system.webp',
-  ...Array.from({length:12},(_,i)=>'motion-'+String(i+1).padStart(2,'0')+'.bin'),
+  ...Array.from({length:3},(_,i)=>'opening-'+String(i+1).padStart(2,'0')+'.bin'),
   ...['s000','system','compact','s084','tray-small','column','supp','cell','column-small','supp-small','cell-small',
     ...Array.from({length:9},(_,i)=>'IC-'+(i+1)),...Array.from({length:8},(_,i)=>'tour-'+i)].map(n=>'art/'+n+'.webp')];
 for(const file of files){
@@ -69,7 +79,7 @@ for(const file of files){
       count++;
     }
     assert.equal(start,primary.length);
-    assert.equal(count,file==='flight-12.bin'?2:file.startsWith('flight-')?12:file.endsWith('.bin')?7:1);
+    assert.equal(count,file==='flight-12.bin'?2:file.startsWith('flight-')?12:file==='opening-03.bin'?6:file.startsWith('opening-')?10:1);
   }
 }
 
@@ -109,4 +119,4 @@ for(const [i,band] of bands.entries()){
   measure(root,band[1]);
   assert.equal(children['.pulse g'][i].transform,'translate(0 0)');
 }
-console.log('Studio assets, flow-world timing, System flight, gallery views, frame packs, band motion, exchange direction and peak synchronization passed.');
+console.log('Studio assets, flow-world timing, live opening, System flight, suppression story, gallery views, frame packs, band motion, exchange direction and peak synchronization passed.');

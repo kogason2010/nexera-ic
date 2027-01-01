@@ -16,3 +16,11 @@ These scripts make its data from `Nexera-IC-Studio.blend`, which is in the Blend
 Then copy `opening/flight-*.bin` and `opening/art/tour-*.webp` to `source/public/opening/`.
 
 The path and the moving parts are written twice: in `flight.py` for Blender and in `opening/flight.js` for the page. Change both together. `python3 rig.py` compares the same maths (a Python copy, used by `cull.py`) with Blender's own matrices. The cameras in `flight.js` are the list that `pack_mesh.py` prints.
+
+## The opening
+
+    python3 opening.py <path>/Nexera-IC-Drawer-Motion.blend path               # triangles and camera path
+    python3 opening_mesh.py <repo root>/opening/opening-mesh.bin              # after building vis.so, above
+    python3 opening.py <path>/Nexera-IC-Drawer-Motion.blend render near op_near 1100 32
+    python3 opening.py <path>/Nexera-IC-Drawer-Motion.blend render wide op_wide 1170 32
+    python3 pack_opening.py <repo root>
