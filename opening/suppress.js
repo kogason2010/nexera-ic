@@ -60,14 +60,15 @@ function drawChannel(canvas, set, done, alpha, time, clear) {
   for (const e of eluent) {
     const x = -80 + 160 * ((e.start + time * .07) % 1), room = .35 + 3.1 * wide(x), y = e.lane * room, ends = ramp(-80, -72, x) * (1 - ramp(72, 80, x));
     const leaves = ramp(e.turn * .75, e.turn * .75 + .25, done);           // ions join the exchange one after another
-    const out = ramp(e.exit, e.exit + 14, x) * leaves * (1 - ramp(36, 46, x) * (1 - leaves)), came = ramp(e.exit - 9, e.exit + 3, x), calm = ramp(e.exit, e.exit + 9, x) * leaves;
+    // `gone` fades an ion that has crossed. One that has only half joined in returns to the stream.
+    const crossed = ramp(e.exit, e.exit + 14, x), gone = 1 - leaves * ramp(.72, 1, crossed), out = crossed * leaves * (1 - ramp(32, 44, x)), came = ramp(e.exit - 9, e.exit + 3, x), calm = ramp(e.exit, e.exit + 9, x) * leaves;
     const size = e.size * (.55 + .45 * wide(x));
     // Partner ion: stays in the channel and ends up as part of a weakly conducting molecule.
     dot(x + 1.9, y + .5, 1.02 * size, mix(set.partner.color, '#8797a8', calm), (.85 - .5 * calm) * ends);
     // Carrier: crosses the membrane towards its electrode.
     const cy = y + set.way * out * (12.5 - set.way * y);
-    dot(x, cy, .92 * size, set.carrier.color, .95 * ends * (1 - ramp(.72, 1, out)));
-    if (out > .12) word(set.carrier.name, x + 4.1, cy, set.carrier.color, leaves * ramp(.12, .35, out) * (1 - ramp(.72, 1, out)));
+    dot(x, cy, .92 * size, set.carrier.color, .95 * ends * gone);
+    if (out > .12) word(set.carrier.name, x + 4.1, cy, set.carrier.color, leaves * ramp(.12, .35, out) * gone * (1 - ramp(30, 42, x)));
     // Its replacement comes in through the other membrane.
     if (leaves > .01 && x > e.exit - 9 && x < e.exit + 12) {
       const iy = -set.way * 12.5 + (y + set.way * 12.5) * came, a = leaves * ramp(0, .18, came) * (1 - calm);
