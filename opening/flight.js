@@ -42,6 +42,23 @@ function turn(x,y,a){
   const c=Math.cos(a), s=Math.sin(a);
   return new Float64Array([c,s,0,0, -s,c,0,0, 0,0,1,0, x-c*x+s*y, y-s*x-c*y, 0,1]);
 }
+/* World → clip for a camera with rotation q that looks at t from distance d, leaning around t. */
+function aim(t,q,d,lens,yaw,pitch){
+  const [qw,x,y,z]=q;
+  let X=[1-2*(y*y+z*z),2*(x*y+qw*z),2*(x*z-qw*y)], Y=[2*(x*y-qw*z),1-2*(x*x+z*z),2*(y*z+qw*x)], Z=[2*(x*z+qw*y),2*(y*z-qw*x),1-2*(x*x+y*y)];
+  if(yaw||pitch){
+    const c=Math.cos(yaw), s=Math.sin(yaw), spin=v=>[c*v[0]-s*v[1],s*v[0]+c*v[1],v[2]];
+    X=spin(X); Y=spin(Y); Z=spin(Z);
+    const cp=Math.cos(pitch), sp=Math.sin(pitch), y0=Y, z0=Z;
+    Y=y0.map((v,i)=>v*cp+z0[i]*sp); Z=z0.map((v,i)=>v*cp-y0[i]*sp);
+  }
+  const p=t.map((v,i)=>v+Z[i]*d), dt=v=>-(v[0]*p[0]+v[1]*p[1]+v[2]*p[2]);
+  const view=new Float64Array([X[0],Y[0],Z[0],0, X[1],Y[1],Z[1],0, X[2],Y[2],Z[2],0, dt(X),dt(Y),dt(Z),1]);
+  const f=2*lens/36;
+  const m=mul(new Float64Array([f,0,0,0, 0,f*ASPECT,0,0, 0,0,(FAR+NEAR)/(NEAR-FAR),-1, 0,0,2*FAR*NEAR/(NEAR-FAR),0]),view);
+  m.eye=p;
+  return m;
+}
 /* World → clip for the camera at flight position g, leaning around what it looks at. Returns the eye too. */
 function camera(g,yaw=0,pitch=0){
   const k=Math.min(6,Math.floor(g)), u=ease(g-k), A=POSES[k], B=POSES[k+1];
@@ -51,22 +68,9 @@ function camera(g,yaw=0,pitch=0){
   const a=sn<1e-5?1-u:Math.sin((1-u)*w)/sn, b=(sn<1e-5?u:Math.sin(u*w)/sn)*sign;
   let q=[3,4,5,6].map(i=>A[i]*a+B[i]*b);
   const n=Math.hypot(...q); q=q.map(v=>v/n);
-  const [qw,x,y,z]=q;
-  let X=[1-2*(y*y+z*z),2*(x*y+qw*z),2*(x*z-qw*y)], Y=[2*(x*y-qw*z),1-2*(x*x+z*z),2*(y*z+qw*x)], Z=[2*(x*z+qw*y),2*(y*z-qw*x),1-2*(x*x+y*y)];
-  if(yaw||pitch){
-    const c=Math.cos(yaw), s=Math.sin(yaw), spin=v=>[c*v[0]-s*v[1],s*v[0]+c*v[1],v[2]];
-    X=spin(X); Y=spin(Y); Z=spin(Z);
-    const cp=Math.cos(pitch), sp=Math.sin(pitch), y0=Y, z0=Z;
-    Y=y0.map((v,i)=>v*cp+z0[i]*sp); Z=z0.map((v,i)=>v*cp-y0[i]*sp);
-  }
   const span=Math.hypot(B[0]-A[0],B[1]-A[1],B[2]-A[2]);
   const d=Math.exp(Math.log(A[7])*(1-u)+Math.log(B[7])*u)*(1+Math.min(.7,1.1*span/(A[7]+B[7]))*Math.sin(Math.PI*u));
-  const p=t.map((v,i)=>v+Z[i]*d), dt=v=>-(v[0]*p[0]+v[1]*p[1]+v[2]*p[2]);
-  const view=new Float64Array([X[0],Y[0],Z[0],0, X[1],Y[1],Z[1],0, X[2],Y[2],Z[2],0, dt(X),dt(Y),dt(Z),1]);
-  const f=2*(A[8]+(B[8]-A[8])*u)/36;
-  const m=mul(new Float64Array([f,0,0,0, 0,f*ASPECT,0,0, 0,0,(FAR+NEAR)/(NEAR-FAR),-1, 0,0,2*FAR*NEAR/(NEAR-FAR),0]),view);
-  m.eye=p;
-  return m;
+  return aim(t,q,d,A[8]+(B[8]-A[8])*u,yaw,pitch);
 }
 /* Where each moving part is at g: body, drawer, panel, oven door, IC-150D, its panel, its oven door, studio. */
 export function parts(g){
@@ -87,6 +91,30 @@ const lensOf=(sx,sy,cx,cy)=>new Float64Array([sx,0,0,0, 0,sy,0,0, 0,0,1,0, cx,cy
 // 2.4 half-widths left, 1.5 right and 1.5 half-heights up and down.
 export const FIELD={cx:-.45, span:1.95, v:1.5};
 const WIDE_LENS=lensOf(1/FIELD.span,1/FIELD.v,-FIELD.cx/FIELD.span,0);
+
+/* ---------- the two scenes ---------- */
+// What createFlight needs to know about a scene: its files, which renders exist, and where the camera
+// and the moving parts are. Positions run 0–7 for System and 0–1 for the opening.
+export const SYSTEM=()=>({mesh:'flight-mesh.bin', pack:n=>'flight-'+String(n+1).padStart(2,'0')+'.bin?v=6', renders:RENDERS, perPack:PACK, last:KEYS-1,
+  pathAt, keyAt, matrices, flow:true, room:innerWidth<=900?8:10});
+/* The opening: thirteen views along the move from the closed system to the open tray
+   (Nexera-IC-Drawer-Motion.blend). The path comes with the mesh, eight samples from view to view. */
+export function OPENING(){
+  let path=[];
+  const last=12;
+  function at(g,lens=null,yaw=0,pitch=0){
+    const x=Math.min(1,Math.max(0,g))*(path.length-1), i=Math.min(path.length-2,Math.floor(x)), f=x-i;
+    const r=path[i].map((v,k)=>v+(path[i+1][k]-v)*f), q=r.slice(3,7), n=Math.hypot(...q), [w,a,b,c]=q.map(v=>v/n);
+    const Z=[2*(a*c+w*b),2*(b*c-w*a),1-2*(a*a+b*b)], d=(r[1]+100)/Z[1];      // to the plane just in front of the system
+    const cam=aim(r.slice(0,3).map((v,k)=>v-Z[k]*d),[w,a,b,c],d,r[7],yaw,pitch), vp=lens?mul(lens,cam):cam;
+    const out=Array(8).fill(null);
+    out[0]=out[7]=new Float32Array(vp); out[1]=new Float32Array(mul(vp,move(0,r[8])));
+    out.eye=cam.eye; out.vp=vp;
+    return out;
+  }
+  return {mesh:'opening-mesh.bin', pack:n=>'opening-'+String(n+1).padStart(2,'0')+'.bin', renders:Array.from({length:last+1},(_,n)=>n), perPack:5, last,
+    pathAt:g=>g*last, keyAt:n=>n/last, matrices:at, flow:false, room:6, header:h=>{path=h.path}};
+}
 
 /* ---------- shaders ---------- */
 const DEPTH_VS=`#version 300 es
@@ -236,14 +264,15 @@ precision highp float; in vec2 v; uniform vec4 tint; out vec4 o;
 void main(){ float r=length(v); o=vec4(tint.rgb*tint.a*pow(max(0.,1.-r),2.),0.); }`;
 
 /* ---------- loading ---------- */
-async function loadMesh(signal){
-  const res=await fetch(new URL('./flight-mesh.bin',import.meta.url),{signal});
+async function loadMesh(scene,signal){
+  const res=await fetch(new URL('./'+scene.mesh,import.meta.url),{signal});
   if(!res.ok) throw Error('Missing flight mesh');
   const raw=await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   const size=new DataView(raw).getUint32(0,true);
   const head=JSON.parse(new TextDecoder().decode(new Uint8Array(raw,4,size)));
   let at=4+size;
-  return head.map(h=>{
+  scene.header?.(head);
+  return (head.parts||head).map(h=>{
     let pos;
     if(h.float){ pos=new Float32Array(raw.slice(at,at+=h.verts*12)); }
     else {
@@ -270,7 +299,7 @@ export function splitPack(raw){
 /* ---------- the flight ---------- */
 // load() resolves once the flight can be drawn. draw(g) paints flight position g.
 // onReady runs whenever another render becomes available, so the caller can repaint.
-export function createFlight(canvas,signal,ions=[],onReady=()=>{}) {
+export function createFlight(canvas,signal,{scene=SYSTEM(),ions=[],onReady=()=>{}}={}) {
   const gl=canvas.getContext('webgl2',{antialias:true,alpha:false,powerPreference:'high-performance'});
   if(!gl) throw Error('WebGL 2 unavailable');
   const program=(vs,fs)=>{
@@ -290,14 +319,14 @@ export function createFlight(canvas,signal,ions=[],onReady=()=>{}) {
   const half=gl.getExtension('EXT_color_buffer_float')||gl.getExtension('EXT_color_buffer_half_float')?gl.RGBA16F:gl.RGBA8;
   const BW=256, BH=158, backDepth=gl.createRenderbuffer(), empty=gl.createVertexArray();
   gl.bindRenderbuffer(gl.RENDERBUFFER,backDepth); gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,BW,BH);
-  const files=new Array(KEYS), slots=new Map(), pending=new Set();
+  const files=new Array(scene.last+1), slots=new Map(), pending=new Set();
   let mesh=[], lost=false, wanted=0, last=null;
-  const room=innerWidth<=900?8:10;                       // renders held on the graphics card at once
+  const room=scene.room;                       // renders held on the graphics card at once
   canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();lost=true},{signal});
 
   function drawParts(prog,now,A,B){
     mesh.forEach((m,i)=>{
-      if(!now[i])return;
+      if(!now[i]||!m.tris)return;
       gl.uniform4f(prog.u.box,...m.lo,m.float?1:m.step);
       gl.uniformMatrix4fv(prog.u.now,false,now[i]);
       if(prog.u.keep) gl.uniform1f(prog.u.keep,i===7?1:0);
@@ -355,8 +384,8 @@ export function createFlight(canvas,signal,ions=[],onReady=()=>{}) {
       }
       gl.activeTexture(gl.TEXTURE0);
       fill(slot.col,near); fill(slot.wide,far);
-      slot.mats=matrices(keyAt(n));
-      const wide=matrices(keyAt(n),WIDE_LENS);
+      slot.mats=scene.matrices(scene.keyAt(n));
+      const wide=scene.matrices(scene.keyAt(n),WIDE_LENS);
       gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.depthMask(true); gl.clearDepth(1); gl.clearColor(0,0,0,0);
       gl.useProgram(depth.p);
       for(const [fb,w,h,m] of [[slot.fb,slot.w,slot.h,slot.mats],[slot.wfb,slot.ww,slot.wh,wide]]){
@@ -375,10 +404,10 @@ export function createFlight(canvas,signal,ions=[],onReady=()=>{}) {
   /* Keep the renders around the camera decoded, nearest first, a few at a time. */
   function stock(){
     const c=Math.floor(wanted), list=[c,c+1,c+2,c-1,c+3,c-2,c+4,c-3];
-    for(const n of list) if(pending.size<3 && n>=0 && n<KEYS) fetchKey(n).then(more,more);
+    for(const n of list) if(pending.size<3 && n>=0 && n<=scene.last) fetchKey(n).then(more,more);
   }
   let queued=false;
-  const more=()=>{ if(!queued&&!signal.aborted){queued=true;queueMicrotask(()=>{queued=false;if([0,1,2,-1].some(d=>{const n=Math.floor(wanted)+d;return n>=0&&n<KEYS&&files[n]&&!slots.has(n)&&!pending.has(n)}))stock()})} };
+  const more=()=>{ if(!queued&&!signal.aborted){queued=true;queueMicrotask(()=>{queued=false;if([0,1,2,-1].some(d=>{const n=Math.floor(wanted)+d;return n>=0&&n<=scene.last&&files[n]&&!slots.has(n)&&!pending.has(n)}))stock()})} };
 
   /* The flow: one ribbon along the tubing, drawn twice when the second unit is there. */
   const path=flowPath(), ribbon={vao:gl.createVertexArray(),count:0};
@@ -435,20 +464,21 @@ export function createFlight(canvas,signal,ions=[],onReady=()=>{}) {
     return (a-path.enter+path.length-b)/SPEED+slow/2.7*(b-a)/SPEED+.6 };
 
   async function load(){
-    const packs=Math.ceil(RENDERS.length/PACK);
+    const packs=Math.ceil(scene.renders.length/scene.perPack);
     let next=0;
     const worker=async()=>{
       while(next<packs && !signal.aborted){
         const n=next++;
-        const res=await fetch(new URL('./flight-'+String(n+1).padStart(2,'0')+'.bin?v=6',import.meta.url),{signal});
+        const res=await fetch(new URL('./'+scene.pack(n),import.meta.url),{signal});
         if(!res.ok) throw Error('Missing flight pack '+n);
         const f=splitPack(await res.arrayBuffer());
-        for(let j=0;j<f.length;j+=2) files[RENDERS[n*PACK+j/2]]=[f[j],f[j+1]];
+        for(let j=0;j<f.length;j+=2) files[scene.renders[n*scene.perPack+j/2]]=[f[j],f[j+1]];
       }
     };
-    const [m]=await Promise.all([loadMesh(signal),worker(),worker(),worker()]);
+    const [m]=await Promise.all([loadMesh(scene,signal),worker(),worker(),worker()]);
     mesh=m;
     for(const p of mesh){
+      if(!p.tris)continue;
       p.vao=gl.createVertexArray(); gl.bindVertexArray(p.vao);
       gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER,p.pos,gl.STATIC_DRAW);
       gl.enableVertexAttribArray(0);
@@ -459,8 +489,8 @@ export function createFlight(canvas,signal,ions=[],onReady=()=>{}) {
   }
   /* Decode what flight position g needs. */
   const prepare=async g=>{
-    wanted=pathAt(g);
-    const near=RENDERS.filter(n=>files[n]).sort((a,b)=>Math.abs(a-wanted)-Math.abs(b-wanted)).slice(0,2);
+    wanted=scene.pathAt(g);
+    const near=scene.renders.filter(n=>files[n]).sort((a,b)=>Math.abs(a-wanted)-Math.abs(b-wanted)).slice(0,2);
     await Promise.all(near.map(fetchKey));
     if(!signal.aborted && !slots.size) throw Error('Flight renders unavailable');
   };
@@ -469,16 +499,17 @@ export function createFlight(canvas,signal,ions=[],onReady=()=>{}) {
      as fractions of the canvas. The surroundings fill the rest. */
   function draw(g,{frame={x:.5,y:.5,w:1,h:1},yaw=0,pitch=0,time=0,flow=true}={}){
     if(lost||!mesh.length||!slots.size)return false;
-    wanted=pathAt(g);
+    wanted=scene.pathAt(g);
     stock();
-    let lo=-1,hi=KEYS;
+    const none=scene.last+1;
+    let lo=-1,hi=none;
     for(const n of slots.keys()){ if(n<=wanted+1e-6 && n>lo)lo=n; if(n>wanted+1e-6 && n<hi)hi=n }
     // After a long jump, hold the last picture until a render from nearby has arrived.
-    const gap=Math.min(lo<0?KEYS:wanted-lo,hi>=KEYS?KEYS:hi-wanted);
+    const gap=Math.min(lo<0?none:wanted-lo,hi>=none?none:hi-wanted);
     if(gap>4 && last)return 'wait';
-    if(lo<0||wanted-lo>12)lo=hi; if(hi>=KEYS||hi-wanted>12)hi=lo;
+    if(lo<0||wanted-lo>12)lo=hi; if(hi>=none||hi-wanted>12)hi=lo;
     const A=slots.get(lo),B=slots.get(hi);
-    const now=matrices(g,lensOf(frame.w,frame.h,frame.x*2-1,1-frame.y*2),yaw,pitch);
+    const now=scene.matrices(g,lensOf(frame.w,frame.h,frame.x*2-1,1-frame.y*2),yaw,pitch);
     gl.viewport(0,0,canvas.width,canvas.height);
     gl.clearColor(.02,.03,.05,1); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
@@ -490,7 +521,7 @@ export function createFlight(canvas,signal,ions=[],onReady=()=>{}) {
     gl.uniform2f(main.u.texel,1/A.w,1/A.h); gl.uniform2f(main.u.wtexel,1/A.ww,1/A.wh);
     gl.uniform1f(main.u.mixing,hi===lo?0:(wanted-lo)/(hi-lo));
     drawParts(main,now,A.mats,B.mats);
-    if(flow) drawFlow(g,now,time);
+    if(flow&&scene.flow) drawFlow(g,now,time);
     last={now,g};
     return [lo,hi];
   }

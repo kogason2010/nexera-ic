@@ -1,5 +1,6 @@
-import {bands, clamp, ramp, url, membrane, exchange} from './flow.js';
-import {createFlight} from './flight.js?v=6';
+import {bands, clamp, ramp, url} from './flow.js';
+import {suppression} from './suppress.js?v=7';
+import {createFlight} from './flight.js?v=7';
 
 // Retain React's module navigation, text, metrics, eluent slider and guided tour.
 // Only the imagery changes. Each enhancement falls back independently.
@@ -50,6 +51,30 @@ export function spring(x,v,goal,dt,time=.16) {
   return [goal+(d+c*dt)*k, (v-w*c*dt)*k];
 }
 
+/* If the device cannot keep up, draw fewer pixels rather than fewer frames. Call it with each frame's time. */
+export function pacer(resize) {
+  let slow=0, counted=0;
+  const pace=dt=>{
+    if(document.documentElement.dataset.quality==='fixed'||dt>.2||dt<=0)return;
+    slow+=dt; counted++;
+    if(counted<40)return;
+    if(slow/counted>.024 && pace.quality>.5){ pace.quality=Math.max(.5,pace.quality*.82); resize() }
+    slow=counted=0;
+  };
+  pace.quality=1;
+  pace.rest=()=>{slow=counted=0};
+  return pace;
+}
+/* The camera leans a little with the mouse. Returns [yaw, pitch] for a frame that took dt seconds. */
+export function leaning(el,signal) {
+  const pointer=matchMedia('(hover: hover) and (pointer: fine)');
+  let yaw=[0,0], pitch=[0,0], to=[0,0];
+  el.addEventListener('pointermove',e=>{
+    if(pointer.matches) to=[(.5-e.clientX/innerWidth)*.055,(.5-e.clientY/innerHeight)*.03];
+  },{passive:true,signal});
+  return dt=>{ yaw=spring(...yaw,to[0],dt,.5); pitch=spring(...pitch,to[1],dt,.5); return [yaw[0],pitch[0]] };
+}
+
 function gallery(sticky,signal) {
   const stage=document.createElement('div');
   stage.className='ic-gallery';
@@ -66,12 +91,12 @@ function gallery(sticky,signal) {
   const [stillImg,altImg]=stage.querySelectorAll('.tour img'), canvas=world.querySelector('canvas'), pinLayer=world.querySelector('.pins');
   const tour=stage.querySelector('.tour'), tools=stage.querySelector('.plate-tools'), button=tools.querySelector('button'), note=tools.firstElementChild;
   const section=sticky.parentElement;
-  const reduced=matchMedia('(prefers-reduced-motion: reduce)'), pointer=matchMedia('(hover: hover) and (pointer: fine)');
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const still=()=>reduced.matches || navigator.connection?.saveData;
   const stills=[];
   let station=-1, alt=false, ticket=0, shown=-1, speed=0, goal=0, raf=0, then=0, ready=false, flight=null, flying=false, inView=false;
-  let box={x:.5,y:.5,w:1,h:1}, wide=1, tall=1, clock=0, quality=1, slow=0, counted=0;
-  let lean=[0,0,0,0], leanTo=[0,0];                    // yaw, pitch and their speeds
+  let box={x:.5,y:.5,w:1,h:1}, wide=1, tall=1, clock=0, lean=[0,0];
+  const pace=pacer(()=>size()), leanBy=leaning(sticky,signal);
 
   // The eight stills decode up front; the flight loads when the section is near.
   const decodeStill=k=>stills[k]??=(async()=>{const img=new Image();img.src=tourStill(k);await img.decode();return img.src})();
@@ -151,17 +176,9 @@ function gallery(sticky,signal) {
     wide=all.width; tall=all.height;
     const w=Math.min(r.width,r.height*1.25)*1.06;
     box={x:(r.left-all.left+r.width/2)/wide, y:(r.top-all.top+r.height/2)/tall, w:w/wide, h:w*.8/tall};
-    const scale=Math.min(2,devicePixelRatio||1,Math.sqrt(3.2e6/(wide*tall)))*quality;
+    const scale=Math.min(2,devicePixelRatio||1,Math.sqrt(3.2e6/(wide*tall)))*pace.quality;
     const cw=Math.round(wide*scale), ch=Math.round(tall*scale);
     if(canvas.width!==cw||canvas.height!==ch){ canvas.width=cw; canvas.height=ch }
-  }
-  /* If the device cannot keep up, draw fewer pixels rather than fewer frames. */
-  function pace(dt) {
-    if(stage.dataset.quality==='fixed'||dt>.2)return;
-    slow+=dt; counted++;
-    if(counted<40)return;
-    if(slow/counted>.024 && quality>.5){ quality=Math.max(.5,quality*.82); size() }
-    slow=counted=0;
   }
   function frame(now) {
     raf=0;
@@ -169,27 +186,22 @@ function gallery(sticky,signal) {
     if(still() || shown<0){ shown=goal; speed=0 }
     else [shown,speed]=spring(shown,speed,goal,dt);
     if(Math.abs(goal-shown)<2e-5 && Math.abs(speed)<1e-3){ shown=goal; speed=0 }
-    [lean[0],lean[2]]=spring(lean[0],lean[2],leanTo[0],dt,.5);
-    [lean[1],lean[3]]=spring(lean[1],lean[3],leanTo[1],dt,.5);
+    lean=still()?[0,0]:leanBy(dt);
     clock+=dt;
     const live=render(shown);
     if(live) pace(dt);
     // The eluent keeps flowing while the section is on screen.
     if(shown!==goal || live&&inView) raf=requestAnimationFrame(frame);
   }
-  function wake(){ if(ready && !raf){ then=performance.now(); slow=counted=0; raf=requestAnimationFrame(frame); } }
+  function wake(){ if(ready && !raf){ then=performance.now(); pace.rest(); raf=requestAnimationFrame(frame); } }
   function takeOff() {
-    try { flight=createFlight(canvas,signal,bands,()=>{if(flying)wake()}) }
+    try { flight=createFlight(canvas,signal,{ions:bands,onReady:()=>{if(flying)wake()}}) }
     catch(err) { flight={}; console.warn('Keeping System stills',err); return }
     size();
     flight.load().then(()=>flight.prepare(goal)).then(()=>{flying=true;size();showAlt();wake()})
       .catch(err=>{if(!signal.aborted)console.warn('Keeping System stills',err)});
   }
   addEventListener('resize',()=>{size();wake()},{signal});
-  sticky.addEventListener('pointermove',e=>{
-    if(!pointer.matches||still())return;
-    leanTo=[(.5-e.clientX/innerWidth)*.055,(.5-e.clientY/innerHeight)*.03];
-  },{passive:true,signal});
   const sync=()=>{
     const r=section.getBoundingClientRect();
     inView=r.top<innerHeight && r.bottom>0;
@@ -204,29 +216,6 @@ function gallery(sticky,signal) {
     sticky.classList.remove('has-plates','is-live','shows-alt');stage.remove();world.remove();
   });
   return sync;
-}
-
-async function suppression(holder,signal) {
-  const stage=document.createElement('div');
-  stage.className='workflow-cut';
-  stage.innerHTML=`${membrane()}<div class="key"><span></span><span></span></div>`;
-  const [inside,outside]=stage.querySelectorAll('.key span');
-  const section=holder.closest('#science');
-  await stage.querySelector('img').decode();
-  if(signal.aborted)return;
-  holder.append(stage);
-  holder.classList.add('studio-supp');
-  signal.addEventListener('abort',()=>{stage.remove();holder.classList.remove('studio-supp')});
-  return ()=>{
-    const box=section.getBoundingClientRect();
-    if(box.top>innerHeight || box.bottom<0)return;
-    const p=clamp(-box.top/Math.max(1,box.height-innerHeight));
-    const cation=p>=.75;
-    exchange(stage,p*10,cation);
-    stage.querySelector('.exchange').style.opacity=.25+.75*ramp(.16,.28,p);
-    inside.textContent=cation?'OH⁻ enters':'H⁺ enters';
-    outside.textContent=cation?'MSA⁻ leaves':'Na⁺ leaves';
-  };
 }
 
 export async function enhanceSections(signal) {

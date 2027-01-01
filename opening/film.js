@@ -1,5 +1,6 @@
 import { ramp, clamp, swatches, measure, plot, url } from './flow.js';
-import { enhanceSections, spring } from './sections.js?v=6';
+import { enhanceSections, spring, pacer, leaning } from './sections.js?v=7';
+import { createFlight, OPENING } from './flight.js?v=7';
 import { createWorld, VALVE, COLUMN, SUPP, CELL, MOMENTS, S, timeAt } from './world.js';
 
 const asset = name => new URL(name, import.meta.url).href;
@@ -9,6 +10,7 @@ const staticMode = () => reduced.matches || navigator.connection?.saveData;
 const copy = (label,title,body,legend='') =>
   `<div class="copy" aria-hidden="true"><div class="heading">${label}</div><h2>${title}</h2><p>${body}</p>${legend}</div>`;
 const markup = () => `
+  <canvas class="opening" aria-hidden="true"></canvas>
   <canvas class="world" aria-hidden="true"></canvas>
   <div id="valve" class="world-tile"><img src="${asset('valve.webp')}" alt="Illustrative six-port injection valve with sample loop">
 <svg id="circuit" viewBox="-50 -45 100 90" fill="none" stroke-linecap="round" stroke-linejoin="round">
@@ -35,7 +37,6 @@ const markup = () => `
             sizes="min(52vw,92svh)" srcset="${url('system')} 2000w, ${url('s000')} 3840w"
             src="${url('system')}" fetchpriority="high">
         </picture>
-        <canvas class="travel" id="travel" width="840" height="756" aria-hidden="true"></canvas>
         <img class="portrait" id="tray" srcset="${url('tray-small')} 1050w, ${url('s084')} 1800w"
           sizes="(max-width:900px) 90vw, 52vw" src="${url('s084')}" alt="Open SI-150 sample tray">
       </div>
@@ -186,31 +187,47 @@ const captions = [
 // When each block of copy takes over: tray, load, inject, separation, suppression, detection, results.
 const CUES = [.065,.091,.1296,.18,.42,.58,.86,1.2];
 
-// Plays the travelling shot on a canvas. Frames around the current one are decoded ahead of time, off
-// the main thread, and positions between two frames show both, so slow scrolling has no visible steps.
-function projector(canvas, frames) {
-  const ctx = canvas.getContext('2d'), ready = new Map(), pending = new Set();
-  let drawn = -1;
-  const decode = async n => {
-    if (ready.has(n) || pending.has(n) || !frames[n]) return;
-    pending.add(n);
-    try { ready.set(n, await createImageBitmap(frames[n])); drawn = -1; } catch { /* keep the last frame */ }
-    pending.delete(n);
-  };
-  return at => {
-    const a = Math.floor(at), b = Math.min(84, a + 1);
-    for (const d of [0,1,2,-1,3,-2,4,5,-3,6,7,8]) if (pending.size < 6 && a + d >= 0 && a + d <= 84) decode(a + d);
-    if (ready.size > 24) for (const n of ready.keys()) if (Math.abs(n - a) > 10) { ready.get(n).close(); ready.delete(n); }
-    if (at === drawn) return;
-    const A = ready.get(a) || ready.get(b), B = ready.get(b);
-    if (!A) return;
-    ctx.globalAlpha = 1; ctx.drawImage(A, 0, 0, canvas.width, canvas.height);
-    if (B && B !== A) { ctx.globalAlpha = at - a; ctx.drawImage(B, 0, 0, canvas.width, canvas.height); }
-    drawn = at;
+// The opening shot, drawn live over the whole screen: the closed system, then its tray. Until it has
+// loaded, or without WebGL 2, the two stills take its place.
+function openingScene(layer, signal) {
+  const canvas = layer.querySelector('canvas.opening'), visual = layer.querySelector('.visual'), optics = layer.querySelector('#optics');
+  const lean = leaning(layer.parentElement || document, signal);
+  let flight = null, live = false, frame = {x:.5,y:.5,w:1,h:1}, shownAt = 0;
+  const pace = pacer(() => size());
+  function size() {
+    const all = layer.getBoundingClientRect(), box = visual.getBoundingClientRect();
+    if (!all.width) return;
+    frame = { x: (box.left - all.left + box.width / 2) / all.width, y: (box.top - all.top + box.height / 2) / all.height, w: box.width / all.width, h: box.width * .8 / all.height };
+    const scale = Math.min(2, devicePixelRatio || 1, Math.sqrt(3.2e6 / (all.width * all.height))) * pace.quality;
+    const w = Math.round(all.width * scale), h = Math.round(all.height * scale);
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    canvas.style.transformOrigin = `${frame.x * 100}% ${frame.y * 100}%`;
+  }
+  return {
+    size,
+    async load(wake, at) {
+      flight = createFlight(canvas, signal, { scene: OPENING(), onReady: () => { if (live) wake(); } });
+      await flight.load();
+      await flight.prepare(at());
+      live = true; size(); wake();
+    },
+    /* g: 0 closed system, 1 open tray. dive: 0–1 on the way into the valve. */
+    draw(g, dive, dt) {
+      const on = live && !staticMode();
+      if (on && dive < 1) {
+        const [yaw, pitch] = lean(dt);
+        flight.draw(g, { frame, yaw: yaw * .8, pitch: pitch * .8 });
+        pace(dt);
+        shownAt = Math.min(1, shownAt + dt / .6);
+      } else if (!on) shownAt = 0;
+      const fade = shownAt * shownAt * (3 - 2 * shownAt);
+      return fade;
+    },
+    canvas, optics,
   };
 }
 
-function director(layer, frames, world) {
+function director(layer, opening, world) {
   const copies = [...layer.querySelectorAll('.copy')];
   const bars = [...layer.querySelectorAll('.meter i')];
   const valve = valveSequence(layer);
@@ -221,9 +238,8 @@ function director(layer, frames, world) {
   const hud = layer.querySelector('.hud');
   const $ = id => layer.querySelector('#' + id);
   let lastCaption = -1;
-  const reel = projector($('travel'), frames);
 
-  return (p, time) => {
+  return (p, time, dt = 0) => {
     const still = staticMode();
     // Copy: each block rises in as the previous one lifts away.
     const soft = still ? .0005 : .011;
@@ -245,18 +261,18 @@ function director(layer, frames, world) {
 
     // Opening: system → tray (Blender camera move) → push through into the valve.
     const t = Math.min(15, p * 15 / .169);
-    const inFlight = frames[84] && !still;
-    const travel = inFlight ? ramp(2.5,3.05,t)*(1-ramp(5.8,6.4,t)) : 0;
-    const tray = inFlight ? ramp(5.8,6.4,t) : ramp(4,4.8,t);
-    if (inFlight && t > 1.2 && t < 7.5) reel(84*ramp(2.5,6.4,t));
-    $('travel').style.opacity = travel;
-    $('product').style.opacity = (1-tray)*(1-travel);
+    const tray = ramp(4,4.8,t);
+    $('product').style.opacity = 1 - tray;
     $('tray').style.opacity = tray;
-    const dive = ramp(.079, .099, p);
-    const optics = $('optics');
-    optics.style.opacity = 1 - ramp(.083, .099, p);
-    optics.style.transform = `scale(${1 + .03 * ramp(.07, .083, p) + .55 * dive * dive})`;
-    optics.style.filter = still || dive <= 0 ? '' : `blur(${(10 * dive * dive).toFixed(2)}px)`;
+    const dive = ramp(.079, .099, p), gone = 1 - ramp(.083, .099, p);
+    const live = opening.draw(ramp(1.1, 6.5, t), dive, dt);
+    const push = `scale(${1 + .03 * ramp(.07, .083, p) + .55 * dive * dive})`, haze0 = still || dive <= 0 ? '' : `blur(${(10 * dive * dive).toFixed(2)}px)`;
+    for (const [el, show] of [[opening.optics, 1 - live], [opening.canvas, live]]) {
+      el.style.opacity = gone * show;
+      el.style.visibility = gone * show > 0 ? 'visible' : 'hidden';
+      el.style.transform = push;
+      el.style.filter = haze0;
+    }
     const arrive = ramp(.084, .104, p);
     const worldOn = arrive * (1 - 0);
     canvas.style.opacity = worldOn;
@@ -293,23 +309,6 @@ function director(layer, frames, world) {
   };
 }
 
-// Seven complete, concatenated RIFF/WebP files per request. No video seek latency.
-async function loadGroup(group, frames, signal) {
-  const url = asset('motion-' + String(group + 1).padStart(2, '0') + '.bin');
-  const response = await fetch(url, {signal});
-  if (!response.ok) throw Error('Missing motion group ' + group);
-  const raw = await response.arrayBuffer();
-  const data = new DataView(raw);
-  let start = 0;
-  for (let j=0; j<7; j++) {
-    if (data.getUint32(start) !== 0x52494646 || data.getUint32(start+8) !== 0x57454250) throw Error('Invalid WebP');
-    const end = start + data.getUint32(start+4,true) + 8;
-    if (end > data.byteLength || end <= start + 12) throw Error('Incomplete WebP');
-    frames[1+group*7+j] = new Blob([raw.slice(start,end)], {type:'image/webp'});
-    start = end;
-  }
-}
-
 // Keep scroll, keyboard navigation and the existing guided tour on one timeline.
 // The picture follows the scroll position through a short spring, so wheel steps glide.
 async function mount(sticky) {
@@ -318,7 +317,6 @@ async function mount(sticky) {
   const layer = document.createElement('div');
   layer.className='ic-story';
   layer.innerHTML=markup();
-  const frames=[];
   const hero=sticky.parentElement;
   let raf=0;
   const stop = () => {
@@ -337,7 +335,9 @@ async function mount(sticky) {
     if(!sticky.isConnected) return stop();
     sticky.append(layer);
     world.resize();
-    const render = director(layer,frames,world);
+    const opening = openingScene(layer, signal);
+    opening.size();
+    const render = director(layer,opening,world);
     const target = () => {
       const rect=hero.getBoundingClientRect();
       return clamp(-rect.top/Math.max(1,rect.height-innerHeight));
@@ -354,7 +354,7 @@ async function mount(sticky) {
       else [shown, speed] = spring(shown, speed, goal, dt);
       if (Math.abs(goal - shown) < 1e-5 && Math.abs(speed) < 1e-4) { shown = goal; speed = 0; }
       clockTime += dt;
-      render(shown, clockTime);
+      render(shown, clockTime, dt);
       // Keep animating while the hero is on screen: the eluent never stops flowing.
       if (visible() && (!staticMode() || Math.abs(goal - shown) > 0)) raf = requestAnimationFrame(frame);
     };
@@ -362,21 +362,13 @@ async function mount(sticky) {
     render(shown, 0);
     sticky.classList.add('studio-ready');
     window.addEventListener('scroll',wake,{passive:true,signal});
-    window.addEventListener('resize',() => { world.resize(); wake(); },{signal});
+    window.addEventListener('resize',() => { world.resize(); opening.size(); wake(); },{signal});
     reduced.addEventListener('change',wake,{signal});
     wake();
     enhanceSections(signal).catch(err=>console.warn("Keeping original system view",err));
     if(staticMode())return;
-    // Load the original moving camera only for the short travelling shot.
-    const buffer=[];
-    let cursor=0;
-    async function read() { while(cursor<12 && !signal.aborted) await loadGroup(cursor++,buffer,signal); }
-    try {
-      const first=async()=>{ buffer[0]=await (await fetch(asset('system.webp'),{signal})).blob(); };
-      await Promise.all([first(),read(),read(),read()]);
-      frames.push(...buffer);
-      wake();
-    } catch { /* the opening fades between the two stills instead */ }
+    opening.load(wake, () => ramp(1.1, 6.5, Math.min(15, shown * 15 / .169)))
+      .catch(err => { if (!signal.aborted) console.warn('Keeping the opening stills', err); });
   } catch(err) {
     stop();
     console.warn('Using the built-in IC scene',err);
